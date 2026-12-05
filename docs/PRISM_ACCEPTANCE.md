@@ -42,3 +42,7 @@ GPT-6.2 Sol coordinated, integrated the restricted persistence and application r
 ## Runtime inference
 
 The legacy selector was rechecked with Ollama `llama3.1:8b`. It selected the correct retry-policy excerpt from two synthetic candidates in 4,149 ms in a single local run. This is a smoke result. PRISM uses extractive retrieval and sends zero content to model providers. The proposed Hugging Face embedding, reranker, OCR and transcription models were not integrated or run in this release.
+
+## Hosted PDF timing
+
+The PRISM preview extracted a one-page synthetic PDF in 2.1 seconds and a 1.11 MB synthetic PDF in 27.8 seconds, both HTTP 200. On the separate P0 preview, Memory PR, Radar and keyboard navigation passed. Its standard Chromium PDF test exceeded the 20-second response budget on two attempts. Direct HTTP and a separate Chromium replay of the same 1.13 MB fixture succeeded in 12.3 and 19.0 seconds. Hosted PDF response time remains variable. These are individual observations.
