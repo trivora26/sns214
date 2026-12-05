@@ -1,0 +1,79 @@
+import { randomUUID } from 'node:crypto';
+import { judges, policeActors } from './roles.js';
+
+export const rules = Object.freeze({
+  weights: Object.freeze({ evidence: 30, technical: 30, strategic: 25, execution: 15 }),
+  rejectScore: 50, evidenceFloor: 50, individualEvidenceFloor: 40, approveScore: 70, rejectVotes: 2, judgeSpread: 30,
+});
+export const accepted = (verdict) => ['APPROVED', 'APPROVED_WITH_CONDITIONS'].includes(verdict?.decision);
+export const critical = ({ severity, category }) => severity === 'critical' && ['security', 'privacy'].includes(category);
+const distinct = (items) => [...new Set(items)];
+export const kindKey = (kind) => kind.trim().toLowerCase();
+
+export function aggregate(assessments, securityRisks, brief) {
+  const byActor = new Map(assessments.map((entry) => [entry.actor, entry]));
+  if (!judges.every((actor) => byActor.has(actor))) return undefined;
+  const panel = judges.map((actor) => byActor.get(actor));
+  const means = Object.fromEntries(Object.keys(rules.weights).map((key) =>
+    [key, panel.reduce((total, judge) => total + judge.subscores[key], 0) / panel.length]));
+  const weighted = Object.entries(rules.weights).reduce((sum, [key, weight]) => sum + means[key] * weight, 0) / 100;
+  const score = Math.round(weighted * 100) / 100;
+  const risks = [...securityRisks, ...panel.flatMap((judge) => judge.risks)];
+  const conditions = [...new Map(panel.flatMap((judge) => judge.conditions)
+    .map(({ text, verification }) => [JSON.stringify([text, kindKey(verification)]), { text, verification }])).values()]
+    .map((condition) => ({ id: randomUUID(), ...condition }));
+  const judgeScores = panel.map(({ score: raw }) => raw);
+  const spread = Math.max(...judgeScores) - Math.min(...judgeScores);
+  let decision;
+  let gate;
+  if (risks.some(critical)) [decision, gate] = ['REJECTED', 'critical_security_or_privacy'];
+  else if (panel.filter((judge) => judge.decision === 'REJECTED').length >= rules.rejectVotes) [decision, gate] = ['REJECTED', 'two_judges_reject'];
+  else if (spread >= rules.judgeSpread) [decision, gate] = ['DEFERRED', 'judge_score_spread'];
+  else if (panel.some((judge) => judge.subscores.evidence < rules.individualEvidenceFloor)) [decision, gate] = ['DEFERRED', 'judge_evidence_below_minimum'];
+  else if (weighted < rules.rejectScore) [decision, gate] = ['REJECTED', 'score_below_minimum'];
+  else if (means.evidence < rules.evidenceFloor) [decision, gate] = ['DEFERRED', 'evidence_below_minimum'];
+  else if (weighted < rules.approveScore) [decision, gate] = ['DEFERRED', 'score_below_approval'];
+  else if (conditions.length) [decision, gate] = ['APPROVED_WITH_CONDITIONS', 'conditions_required'];
+  else [decision, gate] = ['APPROVED', 'score_meets_approval'];
+  const approval = ['APPROVED', 'APPROVED_WITH_CONDITIONS'].includes(decision);
+  return {
+    decision, score, judgeScores: Object.fromEntries(panel.map(({ actor, score: raw }) => [actor, raw])),
+    approvedArguments: distinct(panel.map((judge) => judge.strongestFor)),
+    rejectedArguments: distinct(panel.map((judge) => judge.strongestAgainst)),
+    dissent: panel.filter((judge) => judge.decision !== decision).map(({ actor, decision: vote, strongestAgainst }) =>
+      ({ actor, decision: vote, reason: strongestAgainst })),
+    risks, conditions: approval ? conditions : [],
+    acceptanceCriteria: approval ? distinct([brief.expectedOutcome, ...conditions.map(({ text }) => text)]) : [],
+    scope: approval ? distinct([brief.objective, brief.expectedOutcome].filter((text) => typeof text === 'string' && text.trim())) : [],
+    reopening: approval ? [] : ['Submit new evidence addressing the recorded gate and reasons.'],
+    gate,
+  };
+}
+
+export function conditionsWithStatus(register, evidence, creator) {
+  return register.map(({ kindKey: requiredKind, ...condition }) => {
+    const supporting = evidence.filter((item) => item.conditionId === condition.id && item.kindKey === requiredKind &&
+      item.submittedRole === 'reviewer' && item.submittedBy !== creator);
+    return { ...condition, status: supporting.length ? 'ATTESTED' : 'PENDING',
+      ...(supporting.length > 0 && { attestation: 'Attested by reviewer, not independently verified' }),
+      evidence: supporting.map(({ kindKey: _kindKey, ...item }) => item) };
+  });
+}
+
+export function inspect({ row, actor, verdict, tasks, conditions, invoked, router }) {
+  const requiredConditionsPresent = verdict.decision !== 'APPROVED_WITH_CONDITIONS' ||
+    (verdict.conditions.length > 0 && verdict.conditions.every(({ id }) => conditions.some((condition) => condition.id === id)));
+  const scopePass = verdict.scope.some((text) => typeof text === 'string' && text.trim()) &&
+    requiredConditionsPresent && tasks.every((task) => task.conditionId
+    ? verdict.conditions.some(({ id, text }) => id === task.conditionId && text === task.text)
+    : verdict.scope.includes(task.text));
+  const compliancePass = actor.workspace === row.organization && actor.department === row.department &&
+    ['contributor', 'reviewer'].includes(actor.role) &&
+    !verdict.risks.some(critical) && invoked.every(({ provider }) => router.allowsProvider(provider));
+  const executionPass = requiredConditionsPresent && conditions.every(({ status }) => status === 'ATTESTED');
+  return [
+    [scopePass, 'All tasks are within the verdict scope or its conditions.', 'The verdict scope, condition register or task scope failed validation.'],
+    [compliancePass, 'Department, authorization, provider and risk checks passed.', 'Authorization, provider or critical-risk checks failed.'],
+    [executionPass, 'Required evidence was attested by an independent reviewer.', 'A condition is missing the required reviewer evidence.'],
+  ].map(([pass, yes, no], index) => ({ actor: policeActors[index], decision: pass ? 'PASS' : 'STOP', reason: pass ? yes : no }));
+}

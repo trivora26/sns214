@@ -14,6 +14,9 @@ import { createPrismStore, prismPurpose } from './prism-store.js';
 import { components, releasedDiscoveries, releasedEvidence } from './prism-evidence.js';
 import { createDemoLogin } from './demo-login.js';
 import { adaptionConfig, explainWithAdaption } from './adaption.js';
+import { courtRoutes } from './court/http.js';
+import { createCourtRouter } from './court/router.js';
+import { createCourtStore } from './court/store.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5_000_000, files: 1, fields: 12, fieldSize: 60_000 } });
@@ -132,14 +135,20 @@ export function createApp(env = process.env, store, options = {}) {
   const hourlyCalls = Number.isFinite(parsedHourly) && parsedHourly >= 0 ? parsedHourly : 60;
   let recentCalls = [];
   let activeCalls = 0;
-  async function generate(req, res, question, evidence) {
+  function reserveAdaption() {
     const now = Date.now();
     recentCalls = recentCalls.filter((time) => now - time < 3_600_000);
-    if (activeCalls >= 3 || !(recentCalls.length < hourlyCalls)) {
-      return { status: 'unavailable', reason: 'rate_limit', provider: 'Adaption', model: adaption.model, latencyMs: 0 };
-    }
+    if (!(recentCalls.length < hourlyCalls)) return 'hosted_limit';
+    if (activeCalls >= 3) return 'hosted_busy';
     recentCalls.push(now);
     activeCalls += 1;
+    return () => { activeCalls -= 1; };
+  }
+  async function generate(req, res, question, evidence) {
+    const release = reserveAdaption();
+    if (typeof release !== 'function') {
+      return { status: 'unavailable', reason: 'rate_limit', provider: 'Adaption', model: adaption.model, latencyMs: 0 };
+    }
     const closed = new AbortController();
     const abort = () => closed.abort();
     res.once('close', abort);
@@ -149,7 +158,7 @@ export function createApp(env = process.env, store, options = {}) {
       if (!await store.session(req.actor.workspace, req.session)) throw new Problem(401, 'Your session ended. Choose an identity to continue.');
       return generated;
     } finally {
-      activeCalls -= 1;
+      release();
       res.off('close', abort);
     }
   }
@@ -241,6 +250,19 @@ export function createApp(env = process.env, store, options = {}) {
     return next();
   });
 
+  const court = prism && env.COURT_ENABLED === 'true';
+  if (court) {
+    const courtStore = createCourtStore(env.PRISM_DATABASE_URL);
+    app.use('/api/court', courtRoutes({
+      store: courtStore,
+      router: createCourtRouter({ env, request, adaption: adaptionEnabled ? adaption : undefined,
+        allowOllama: !secure, reserveHosted: reserveAdaption }),
+      verifySession: demoLogin && (async (req) => {
+        if (!await store.session(req.actor.workspace, req.session)) throw new Problem(401, 'Your session ended. Choose an identity to continue.');
+      }),
+    }));
+  }
+
   const workspaceLimit = (limit) => rateLimit({
     windowMs: 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false,
     keyGenerator: (req) => prism ? `${req.actor.workspace}/${req.actor.department}` : req.actor.workspace,
@@ -263,7 +285,7 @@ export function createApp(env = process.env, store, options = {}) {
   const proposer = (req) => isDemo ? { ...demoContributor, workspace: req.actor.workspace } : req.actor;
   app.get('/api/state', async (req, res) => {
     const { disclosures, ...state } = await withState(req, (workspace) => workspace);
-    res.json({ ...state, ...(prism && { prism: true, department: req.actor.department }), ...(demoLogin && { session: req.session, identityTitle: req.actor.title }), demo: isDemo, storage: store.kind, role: req.actor.role, actor: req.actor.id, kinds, model: model?.name ?? null, ...(adaptionEnabled && { adaption: { available: true, model: adaption.model } }) });
+    res.json({ ...state, ...(prism && { prism: true, department: req.actor.department }), ...(court && { court: { available: true } }), ...(demoLogin && { session: req.session, identityTitle: req.actor.title }), demo: isDemo, storage: store.kind, role: req.actor.role, actor: req.actor.id, kinds, model: model?.name ?? null, ...(adaptionEnabled && { adaption: { available: true, model: adaption.model } }) });
   });
   app.get('/api/prism', async (req, res) => {
     requirePrism();
