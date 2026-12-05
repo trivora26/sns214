@@ -38,3 +38,7 @@ GPT-6.2 Sol coordinated, integrated the restricted persistence and application r
 - [PRISM workspace](https://br-royal-sea-bduu95ul-prismapp.compute.c-8.us-east-2.aws.neon.tech/) and [independent acceptance replica](https://br-royal-sea-bduu95ul-prismreview.compute.c-8.us-east-2.aws.neon.tech/) run on schema-only Neon branch `nexus-prism-preview`. The branch expires December 12, 2026 at 12:00 UTC.
 - The deployment plan created only two Functions. The preview started with zero copied workspace records. The API replay verified authenticated cross-instance approval, recipient isolation, revocation and original-source preservation. The direct restricted-role SQL test also passed against Neon, including expiry and one-way invalidation.
 - A targeted exact-value scan found no preview DSN, password or bearer token in tracked and nonignored changes, branch patch history, or generated browser assets. Credentials remain in ignored local files and Function environment configuration. Production promotion is outside this preview and the previously exposed owner credential still requires an approved rotation.
+
+## Runtime inference
+
+The legacy selector was rechecked with Ollama `llama3.1:8b`. It selected the correct retry-policy excerpt from two synthetic candidates in 4,149 ms in a single local run. This is a smoke result. PRISM uses extractive retrieval and sends zero content to model providers. The proposed Hugging Face embedding, reranker, OCR and transcription models were not integrated or run in this release.
