@@ -130,13 +130,21 @@ function judgeAssignments(router, entries) {
 
 async function appendVerdict(client, row, entries, actor, router) {
   const assessments = payloads(entries, 'assessment');
-  const security = payloads(entries, 'submission').find((opinion) => opinion.actor === 'security_officer');
-  const verdict = aggregate(assessments, security?.risks ?? [], row.brief);
+  const opinions = payloads(entries, 'submission');
+  const security = opinions.find((opinion) => opinion.actor === 'security_officer');
+  const verdict = aggregate(assessments, security?.risks ?? [], row.brief,
+    { securityReviewed: Boolean(security), positions: opinions.length });
   if (!verdict) return 'incomplete';
   const simulated = entries.some((entry) => entry.simulated);
-  const vaultSourceId = await ingestDecision(client, actor, row, verdict, simulated);
+  // A full vault must not leave the case stuck: publish the verdict and record the gap.
+  let vaultSourceId = null;
+  try {
+    vaultSourceId = await ingestDecision(client, actor, row, verdict, simulated);
+  } catch (error) {
+    if (error?.status !== 409) throw error;
+  }
   await append(client, row, 'verdict', 'court', verdict, { simulated });
-  await append(client, row, 'audit', 'verdict_ingested', { action: 'verdict_ingested', vaultSourceId }, { simulated });
+  await append(client, row, 'audit', 'verdict_ingested', { action: vaultSourceId ? 'verdict_ingested' : 'verdict_vault_full', vaultSourceId }, { simulated });
   for (const condition of verdict.conditions) {
     await append(client, row, 'condition', condition.id, { ...condition, kindKey: kindKey(condition.verification) }, { simulated });
   }

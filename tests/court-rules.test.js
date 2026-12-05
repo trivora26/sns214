@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { judges } from '../src/court/roles.js';
+import { selectedEvidence } from '../src/court/evidence.js';
 import { aggregate, inspect } from '../src/court/verdict.js';
 import { createCourtRouter } from '../src/court/router.js';
 import { simulate } from '../src/court/providers.js';
@@ -144,4 +145,22 @@ test('execution police never claim attestation when no condition required eviden
   const execution = result.find((entry) => entry.actor === 'execution_police');
   assert.doesNotMatch(execution.reason, /was attested/);
   assert.match(execution.reason, /no evidence was required/);
+});
+
+test('no approval when the security officer is missing or too few roles were heard', () => {
+  const panel = ['evidence_judge', 'technical_judge', 'strategic_judge'].map((actor) => ({
+    actor, decision: 'APPROVED', score: 95, subscores: { evidence: 95, technical: 95, strategic: 95, execution: 95 },
+    strongestFor: 'for', strongestAgainst: 'against', risks: [], conditions: [],
+  }));
+  const brief = { objective: 'o', expectedOutcome: 'e' };
+  const noSecurity = aggregate(panel, [], brief, { securityReviewed: false, positions: 9 });
+  assert.deepEqual([noSecurity.decision, noSecurity.gate, noSecurity.scope], ['DEFERRED', 'security_review_missing', []]);
+  assert.equal(aggregate(panel, [], brief, { securityReviewed: true, positions: 3 }).gate, 'insufficient_debate');
+  assert.equal(aggregate(panel, [], brief, { securityReviewed: true, positions: 10 }).decision, 'APPROVED');
+});
+
+test('an earlier court ruling is never classed as a found quote', () => {
+  const vault = { sources: [{ id: 's1', title: 't', kind: 'decision', current: 'v1', status: 'active',
+    versions: [{ id: 'v1', origin: 'NEXUS COURT', text: 'A previous ruling approved the plan.', number: 1 }] }] };
+  assert.equal(selectedEvidence(vault, ['s1'])[0].classification, 'model_hypothesis');
 });

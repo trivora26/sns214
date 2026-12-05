@@ -3,14 +3,15 @@ import { judges, policeActors } from './roles.js';
 
 export const rules = Object.freeze({
   weights: Object.freeze({ evidence: 30, technical: 30, strategic: 25, execution: 15 }),
-  rejectScore: 50, evidenceFloor: 50, individualEvidenceFloor: 40, approveScore: 70, rejectVotes: 2, judgeSpread: 30,
+  rejectScore: 50, evidenceFloor: 50, individualEvidenceFloor: 40, approveScore: 70, rejectVotes: 2, judgeSpread: 30, minimumPositions: 7,
 });
 export const accepted = (verdict) => ['APPROVED', 'APPROVED_WITH_CONDITIONS'].includes(verdict?.decision);
 export const critical = ({ severity, category }) => severity === 'critical' && ['security', 'privacy'].includes(category);
 const distinct = (items) => [...new Set(items)];
 export const kindKey = (kind) => kind.trim().toLowerCase();
 
-export function aggregate(assessments, securityRisks, brief) {
+// `coverage` says what was actually heard. A verdict never approves over a gap.
+export function aggregate(assessments, securityRisks, brief, coverage = { securityReviewed: true, positions: 10 }) {
   const byActor = new Map(assessments.map((entry) => [entry.actor, entry]));
   if (!judges.every((actor) => byActor.has(actor))) return undefined;
   const panel = judges.map((actor) => byActor.get(actor));
@@ -28,6 +29,8 @@ export function aggregate(assessments, securityRisks, brief) {
   let gate;
   if (risks.some(critical)) [decision, gate] = ['REJECTED', 'critical_security_or_privacy'];
   else if (panel.filter((judge) => judge.decision === 'REJECTED').length >= rules.rejectVotes) [decision, gate] = ['REJECTED', 'two_judges_reject'];
+  else if (!coverage.securityReviewed) [decision, gate] = ['DEFERRED', 'security_review_missing'];
+  else if (coverage.positions < rules.minimumPositions) [decision, gate] = ['DEFERRED', 'insufficient_debate'];
   else if (spread >= rules.judgeSpread) [decision, gate] = ['DEFERRED', 'judge_score_spread'];
   else if (panel.some((judge) => judge.subscores.evidence < rules.individualEvidenceFloor)) [decision, gate] = ['DEFERRED', 'judge_evidence_below_minimum'];
   else if (weighted < rules.rejectScore) [decision, gate] = ['REJECTED', 'score_below_minimum'];

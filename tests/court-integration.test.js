@@ -168,6 +168,8 @@ test('Court serves a documented proposal through independent assessments, decisi
   await client.query('ROLLBACK');
 });
 
+// The stub model ignores its input. This proves escaping, delimiting and that the
+// critical-risk gate beats high scores; it does not show how a real model reacts.
 test('Court enforces critical risk, reopens a rejection, and stops until a reviewer supplies the right evidence', { skip: !database }, async (t) => {
   const people = accounts();
   const { author, reviewer, independent } = people;

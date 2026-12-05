@@ -42,7 +42,9 @@ export function selectedEvidence(vault, ids) {
     if (!version) throw new Problem(404, 'A selected source does not exist.');
     return passages(version).slice(0, 3).filter(({ quote, start, end }) => version.text.slice(start, end) === quote)
       .map(({ quote, start, end }, passage) => ({
-        id: `source-${index + 1}-${passage + 1}`, classification: 'quote_found',
+        id: `source-${index + 1}-${passage + 1}`,
+        // Earlier court rulings are model text: finding a quote in one proves nothing.
+        classification: String(version.origin ?? '').startsWith('NEXUS COURT') ? 'model_hypothesis' : 'quote_found',
         sourceId, title: source.title, versionId: version.id, quote, start, end,
       }));
   });

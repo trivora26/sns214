@@ -246,7 +246,7 @@ function renderDocketBar(metrics) {
     { key: 'active', count: metrics.active, cls: 'court-seg-active', label: 'Active' },
     { key: 'awaiting', count: metrics.awaiting, cls: 'court-seg-awaiting', label: 'Awaiting verdict' },
     { key: 'enforcement', count: metrics.enforcement, cls: 'court-seg-enforcement', label: 'Enforcement' },
-    { key: 'completed', count: metrics.completed, cls: 'court-seg-completed', label: 'Completed' },
+    { key: 'completed', count: metrics.completed, cls: 'court-seg-completed', label: 'Closed' },
   ];
   let cursor = 0;
   const rects = segments.filter((s) => s.count > 0).map((seg) => {
@@ -266,7 +266,7 @@ function renderDocketBar(metrics) {
       <span class="court-legend-item"><span class="court-swatch court-swatch-active"></span>Active (${metrics.active})</span>
       <span class="court-legend-item"><span class="court-swatch court-swatch-awaiting"></span>Awaiting verdict (${metrics.awaiting})</span>
       <span class="court-legend-item"><span class="court-swatch court-swatch-enforcement"></span>Enforcement (${metrics.enforcement})</span>
-      <span class="court-legend-item"><span class="court-swatch court-swatch-completed"></span>Completed (${metrics.completed})</span>
+      <span class="court-legend-item"><span class="court-swatch court-swatch-completed"></span>Closed (${metrics.completed})</span>
     </div>
   </div>`;
 }
@@ -366,7 +366,7 @@ function renderBriefing(state) {
     ['active', 'Active', metrics.active, 'Registered through evidence', false],
     ['awaiting', 'Awaiting verdict', metrics.awaiting, 'Deliberation, verdict, or incomplete', false],
     ['enforcement', 'Enforcement', metrics.enforcement, 'Active police & condition gates', false],
-    ['completed', 'Completed', metrics.completed, 'Closed tribunal cases', false],
+    ['completed', 'Closed', metrics.completed, 'Includes rejected and deferred. Outcomes are not verified.', false],
     ['critical', 'Critical issues', metrics.critical, 'Rejected, incomplete, degraded, or critical', true],
     ['conditions', 'Pending conditions', metrics.pendingConditions, 'Open reviewer verification gates', false],
   ];
@@ -674,7 +674,7 @@ function renderCaseRoom(detail, state) {
           <span class="court-mono">Step ${index + 1} → ${esc(log.status)}</span>
           <span>Ran: ${esc(log.ran?.length ? log.ran.map(actorLabel).join(', ') : 'none')}</span>
           ${log.missing?.length ? `<span class="court-flag court-flag-degraded">Missing: ${esc(log.missing.map(actorLabel).join(', '))}</span>` : ''}
-          ${log.done ? '<span class="court-flag court-flag-ok">Done</span>' : ''}
+          ${log.done ? '<span class="court-flag">No further steps</span>' : ''}
         </li>`).join('')}
       </ol>` : '<p class="meta">Advance logs for this session appear here after each bounded step completes.</p>'}
     </section>

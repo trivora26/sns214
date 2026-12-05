@@ -466,7 +466,7 @@ test('Court Briefing, Register form, Case Room, Judicial Chamber, Enforcement St
   await expect(filterGroup.getByRole('button', { name: /Active 1 / })).toBeVisible();
   await expect(filterGroup.getByRole('button', { name: /Awaiting verdict 2 / })).toBeVisible();
   await expect(filterGroup.getByRole('button', { name: /Enforcement 1 / })).toBeVisible();
-  await expect(filterGroup.getByRole('button', { name: /Completed 1 / })).toBeVisible();
+  await expect(filterGroup.getByRole('button', { name: /Closed 1 / })).toBeVisible();
   await expect(filterGroup.getByRole('button', { name: /Critical issues 2 / })).toBeVisible();
   await expect(filterGroup.getByRole('button', { name: /Pending conditions 1 / })).toBeVisible();
 

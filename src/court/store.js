@@ -10,7 +10,8 @@ const columns = `id, title, brief, status, organization, department, created_by 
   lease_id AS "leaseId", lease_until AS "leaseUntil"`;
 const recordColumns = `id, kind, actor, round, payload, simulated, created_at AS "createdAt", idempotency_key AS key`;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const leaseSeconds = 45;
+// Longer than the worst-case step, so a slow provider cannot start a duplicate run.
+const leaseSeconds = 600;
 
 export function createCourtStore(url) {
   const pool = new pg.Pool({ connectionString: url, max: 4, allowExitOnIdle: true,
