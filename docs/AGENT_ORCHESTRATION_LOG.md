@@ -70,3 +70,12 @@ Opus is now an implementer for the redesign, so its review of that work would no
 | `28b37e43-b2e1-4cfb-8377-17da58b86c6c` | Four-destination navigation | claudeAgent · claude-opus-5-5, medium | `claude-opus-5-5` | Completed; rerun by coordinator |
 
 Coordinator (Claude Sonnet 5.5) wrote the seed script, the demonstration script and the plan. The owner's 2.0 directive names Antigravity for navigation; the coordinator used Opus under the owner's earlier instruction that Opus do redesign work. Codex, Antigravity and DeepSeek were not used tonight.
+
+## Release record, December 5, 2026
+
+- Released: `99a464e` to `https://sns214.vercel.app`; backend on the Neon preview functions with Adaption unset.
+- Local: both builds, 60 of 60 server tests, 36 of 36 browser tests, nine-step demonstration rehearsal.
+- Hosted, in a throwaway workspace: two-function PRISM check and signature scenario including private-question probes passed.
+- Hosted, in the clean workspace: three identities, ten pages, 1440 and 390 px, no console errors or overflow; delay question cited, price question got no approved package.
+- Data: nine records titled `[Synthetic]`. Earlier workspaces were not deleted or changed.
+- The commit scan matched one placeholder token in a browser test after that commit had been pushed; it is not a credential.

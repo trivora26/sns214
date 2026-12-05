@@ -1,6 +1,6 @@
 # Demonstration script
 
-URL: <https://sns214.vercel.app>. About five minutes. Every record is fabricated and its title starts with `[Synthetic]`. No model is called; answers are quoted passages. Gmail, GitHub and Drive connectors are **planned, not built**. No learning from use is implemented.
+URL: <https://sns214.vercel.app>. About five minutes. All nine steps were rehearsed by browser script against a local seeded copy on December 5, 2026; they have not been timed with a presenter. Every record is fabricated and its title starts with `[Synthetic]`. No model is called; answers are quoted passages. Gmail, GitHub and Drive connectors are **planned, not built**. No learning from use is implemented.
 
 ## Before you start (2 minutes)
 
@@ -21,7 +21,7 @@ Anyone with the link can use any role, so do the run in one sitting.
 | # | Identity | Do | Expect | Say |
 | --- | --- | --- | --- | --- |
 | 1 | Independent Reviewer | **Briefing**, then **Inspect impact** | Before and after text; a diagram from the commitment to 4 records | "A supplier date changed. These four records relied on it, through links people recorded." |
-| 2 | Reviewer | **Review Memory PR**. Choose a disposition for each record, add a rationale, approve and confirm | The change is approved; both versions are kept | "A person decides. Nothing is rewritten automatically." |
+| 2 | Reviewer | **Review Memory PR**. Set each of the four records to **Confirmed valid**, add a rationale, **Approve and apply**, then **Confirm approval** | The change is approved; both versions are kept | "A person decides. Nothing is rewritten automatically." |
 | 3 | Reviewer | **Discover → ECHO Radar** | The current bracket issue paired with the past pump incident, with shared terms | "A possible match from another project, found by shared wording. It is not a verified cause." |
 | 4 | Production Planner (sign out first) | **Sharing** | One released package with four facts | "Production sees four approved facts, not the source." |
 | 5 | Planner | **Discover → Ask Nexus**, scope **Approved delivery packages**, ask `What is the BRACKET-12 delivery delay?` | A cited answer: 14 days | "The citation is the released package." |
@@ -47,7 +47,7 @@ Anyone with the link can use any role, so do the run in one sitting.
 
 ## Reset
 
-Nothing is deleted. A maintainer points `PRISM_DEMO_WORKSPACE` at a new name beginning `prism-demo-`, redeploys the Neon preview function, then runs `SEED_BASE_URL=<url> node scripts/seed-synthetic-demo.mjs`. Earlier workspaces stay in the database under their old names.
+Nothing is deleted. A maintainer points `PRISM_DEMO_WORKSPACE` at a new name beginning `prism-demo-`, redeploys the Neon preview functions with `neon config apply ... --update-existing`, checks that a signed-in Buyer sees no records, then runs `SEED_BASE_URL=<url> node scripts/seed-synthetic-demo.mjs`. Earlier workspaces stay in the database under their old names.
 
 ## Expiry
 
