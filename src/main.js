@@ -34,6 +34,8 @@ let brief;
 let explanation;
 let proposal = '';
 let question = '';
+// A question is context only for the next one asked in the same search scope.
+let questionScope;
 let selectedChange;
 let mobileOpen = false;
 let askedReleased = false;
@@ -1557,11 +1559,12 @@ document.addEventListener('submit', async (event) => {
       const query = data.get('query').trim();
       const scope = data.get('scope');
       const result = await api('ask', {
-        method: 'POST', body: { query, followup: question, history: data.has('history'), useModel: data.has('model') || data.has('adaption'), ...(scope === 'released' && { purpose: deliveryPurpose }) }, identity, signal,
+        method: 'POST', body: { query, followup: scope === questionScope ? question : '', history: data.has('history'), useModel: data.has('model') || data.has('adaption'), ...(scope === 'released' && { purpose: deliveryPurpose }) }, identity, signal,
       });
       signal.throwIfAborted();
       response = result;
       question = query;
+      questionScope = scope;
       askedReleased = scope === 'released';
       if (askedReleased && selectedPage() === 'ask' && result.citations?.some((entry) => entry.scope === 'released')) {
         releasedQuestionsShown.add(normalizeQuestion(query));
