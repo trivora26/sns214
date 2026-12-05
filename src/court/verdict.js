@@ -74,6 +74,9 @@ export function inspect({ row, actor, verdict, tasks, conditions, invoked, route
   return [
     [scopePass, 'All tasks are within the verdict scope or its conditions.', 'The verdict scope, condition register or task scope failed validation.'],
     [compliancePass, 'Department, authorization, provider and risk checks passed.', 'Authorization, provider or critical-risk checks failed.'],
-    [executionPass, 'Required evidence was attested by an independent reviewer.', 'A condition is missing the required reviewer evidence.'],
+    [executionPass, verdict.conditions.length
+      ? 'Required evidence was attested by an independent reviewer. It was not independently verified.'
+      : 'The verdict set no conditions, so no evidence was required, attested or verified. The expected outcome has not been checked.',
+    'A condition is missing the required reviewer evidence.'],
   ].map(([pass, yes, no], index) => ({ actor: policeActors[index], decision: pass ? 'PASS' : 'STOP', reason: pass ? yes : no }));
 }

@@ -136,3 +136,12 @@ test('a majority rejection is never softened to a deferral by disagreement or th
   const verdict = aggregate(panel, [], { objective: 'o', expectedOutcome: 'e' });
   assert.deepEqual([verdict.decision, verdict.gate], ['REJECTED', 'two_judges_reject']);
 });
+
+test('execution police never claim attestation when no condition required evidence', () => {
+  const verdict = { decision: 'APPROVED', scope: ['o'], conditions: [], risks: [] };
+  const result = inspect({ row: { organization: 'w', department: 'd' }, actor: { workspace: 'w', department: 'd', role: 'contributor' },
+    verdict, tasks: [], conditions: [], invoked: [], router: { allowed: () => true } });
+  const execution = result.find((entry) => entry.actor === 'execution_police');
+  assert.doesNotMatch(execution.reason, /was attested/);
+  assert.match(execution.reason, /no evidence was required/);
+});
