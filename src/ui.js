@@ -1,3 +1,4 @@
+import { emptyWorkflowArt } from './art.js';
 import activity from 'lucide-static/icons/activity.svg?raw';
 import arrow_right from 'lucide-static/icons/arrow-right.svg?raw';
 import book_open from 'lucide-static/icons/book-open.svg?raw';
@@ -104,7 +105,22 @@ export const formatDate = (at) => {
 };
 export const time = (at) => formatDate(at) === 'Not recorded' ? 'Not recorded' : `<time datetime="${esc(at)}">${esc(formatDate(at))}</time>`;
 export const notice = (tone, title, text) => `<div class="notice notice-${tone}">${icon(tone === 'info' ? 'info' : 'triangle-alert')}<div><strong>${esc(title)}</strong><p>${esc(text)}</p></div></div>`;
-export const empty = (title, text = '') => `<div class="empty"><strong>${esc(title)}</strong>${text ? `<p>${esc(text)}</p>` : ''}</div>`;
+// One empty-state component: what the area is for, why it is empty, what fills
+// it and what happens next. Callers pass only actions the current role may use.
+export const empty = (title, detail = '', options = {}) => {
+  const structured = detail && typeof detail === 'object';
+  const { purpose = '', reason = '', nextAction = '', outcome = '', actionHtml = '' } = structured ? detail : { purpose: detail, actionHtml: options?.actionHtml ?? '' };
+  const facts = [['Why it is empty', reason], ['What fills it', nextAction], ['What happens next', outcome]].filter(([, value]) => value);
+  return `<div class="empty empty-structured">
+    ${emptyWorkflowArt()}
+    <div class="empty-copy">
+      <strong class="empty-title">${esc(title)}</strong>
+      ${purpose ? `<p class="empty-purpose">${esc(purpose)}</p>` : ''}
+      ${facts.length ? `<dl class="empty-facts">${facts.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>` : ''}
+      ${actionHtml ? `<div class="row-actions">${actionHtml}</div>` : ''}
+    </div>
+  </div>`;
+};
 export const inspector = (rows) => `<details class="inspector"><summary>Technical details</summary><dl>${rows
   .filter(([, value]) => value !== undefined && value !== null && value !== '')
   .map(([key, value]) => `<div><dt>${esc(key)}</dt><dd><code>${esc(value)}</code></dd></div>`).join('')}</dl></details>`;

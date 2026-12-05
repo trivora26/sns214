@@ -16,5 +16,12 @@ export default dashboard(createApiAdapter(() => {
     PRISM_DEMO_LOGIN: 'true',
     PRISM_DEMO_SESSION_SECRET: process.env.PRISM_DEMO_SESSION_SECRET,
     PRISM_DEMO_WORKSPACE: process.env.PRISM_DEMO_WORKSPACE,
+    // Optional explanation provider. Disabled by default; deploy works without
+    // it and the interface hides the controls while it is absent.
+    ADAPTION_ENABLED: process.env.ADAPTION_ENABLED,
+    ADAPTION_SYNTHETIC_ONLY: process.env.ADAPTION_SYNTHETIC_ONLY,
+    ADAPTION_API_KEY: process.env.ADAPTION_API_KEY,
+    ADAPTION_MODEL_ID: process.env.ADAPTION_MODEL_ID,
+    ADAPTION_HOURLY_LIMIT: process.env.ADAPTION_HOURLY_LIMIT,
   });
 }));

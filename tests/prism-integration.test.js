@@ -61,7 +61,8 @@ test('PRISM releases only approved typed facts across instances and retracts the
     kind: 'incident', title: 'Bracket supply incident',
     text: 'BRACKET-12 delivery delay disrupted assembly. A buffer stock shipment restored output.',
   });
-  const payload = { sourceId: contract.id, recipientDepartment: 'production', purpose, expiresAt: expiry(), fields };
+  const privateReason = 'PRIVATE-REASON-MARKER-7741';
+  const payload = { sourceId: contract.id, recipientDepartment: 'production', purpose, expiresAt: expiry(), fields, reason: `  ${privateReason}  ` };
   const missing = { status: 404, body: { error: 'Package does not exist.' } };
 
   assert.equal((await a(null, prismPath)).status, 401);
@@ -100,6 +101,7 @@ test('PRISM releases only approved typed facts across instances and retracts the
     return released.body;
   }
   const first = await approve();
+  assert.equal(first.reason, privateReason);
   const received = await a(production, packagePath(first.packageId));
   assert.equal(received.status, 200);
   assert.deepEqual(Object.keys(received.body).sort(), ['approvedAt', 'expiresAt', 'fields', 'id', 'originDepartment', 'purpose', 'recipientDepartment']);
@@ -107,6 +109,7 @@ test('PRISM releases only approved typed facts across instances and retracts the
   assert.deepEqual(await a(foreign, packagePath(first.packageId)), missing);
   assert.deepEqual(await a(finance, packagePath(first.packageId)), missing);
   const inbox = await a(production, prismPath);
+  const productionState = await a(production, 'state');
   assert.equal(inbox.body.discoveries[0].historical.sourceId, incident.id);
   assert.equal(inbox.body.discoveries[0].packageId, first.packageId);
   const ask = (query) => b(production, 'ask', { query, purpose, useModel: true });
@@ -114,7 +117,7 @@ test('PRISM releases only approved typed facts across instances and retracts the
   assert.equal(response.body.citations[0].sourceId, first.packageId);
   assert.match(response.body.citations[0].quote, /6 days/);
   assert.equal((await ask('What is the supplier price for BRACKET-12?')).body.mode, 'abstained');
-  assert.ok(!JSON.stringify([inbox, response]).match(/Silverfern|987654|versionHash|private contract/));
+  assert.ok(!JSON.stringify([productionState, received, inbox, response]).match(/Silverfern|987654|versionHash|private contract|PRIVATE-REASON-MARKER-7741/));
 
   assert.equal((await b(reviewer, `prism/disclosures/${first.id}/revoke`, {})).status, 200);
   assert.deepEqual(await a(production, packagePath(first.packageId)), missing);

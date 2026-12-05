@@ -196,3 +196,25 @@ test('capacity limits refuse new work but never block revocation', () => {
   state.disclosures = Array.from({ length: limits.records }, () => record);
   rejects(state, 409, () => proposeDisclosure(state, author, request(source), now));
 });
+
+test('optional proposal reason is validated, trimmed, private to owner vault and absent from projections and audit', () => {
+  const { state, source } = vault();
+  const reasonText = '  Internal context: need production buffer check  ';
+  const withReason = proposeDisclosure(state, author, request(source, { reason: reasonText }), now);
+  assert.equal(withReason.reason, 'Internal context: need production buffer check');
+  const withoutReason = proposeDisclosure(state, author, request(source), now);
+  assert.equal(withoutReason.reason, '');
+  const emptyReason = proposeDisclosure(state, author, request(source, { reason: '   ' }), now);
+  assert.equal(emptyReason.reason, '');
+
+  reviewDisclosure(state, approver, withReason.id, { outcome: 'approved' }, now + 1000);
+  const shared = publicDisclosure(withReason, now + 2000);
+  assert.ok(shared);
+  assert.equal(shared.reason, undefined);
+  assert.ok(!JSON.stringify(shared).includes('Internal context'));
+  assert.ok(!JSON.stringify(state.events).includes('Internal context'));
+
+  for (const bad of [null, 123, ['reason'], 'x'.repeat(limits.reason + 1), 'has\0nul', 'bad\uD800surrogate']) {
+    rejects(state, 400, () => proposeDisclosure(state, author, request(source, { reason: bad }), now));
+  }
+});

@@ -13,6 +13,7 @@ import { departments, proposeDisclosure, reviewDisclosure, revokeDisclosure } fr
 import { createPrismStore, prismPurpose } from './prism-store.js';
 import { components, releasedDiscoveries, releasedEvidence } from './prism-evidence.js';
 import { createDemoLogin } from './demo-login.js';
+import { adaptionConfig, explainWithAdaption } from './adaption.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5_000_000, files: 1, fields: 12, fieldSize: 60_000 } });
@@ -67,8 +68,41 @@ async function extract(req) {
   return { ...metadata, text: text.replaceAll('\0', '').toWellFormed(), origin: originalname.slice(0, 180).toWellFormed() };
 }
 
-export function createApp(env = process.env, store) {
+// Evidence for a Knowledge CI explanation: the changed passages plus the pinned
+// text of at most two affected records, all read from the caller's own vault.
+function changeEvidence(state, change) {
+  const source = getSource(state, change.sourceId);
+  const before = source?.versions.find((entry) => entry.id === change.base);
+  const after = source?.versions.find((entry) => entry.id === change.proposed);
+  if (!source || !before || !after) return undefined;
+  const evidence = [];
+  const add = (title, quote, sourceId, versionId, start, end) => {
+    if (evidence.length >= 6 || typeof quote !== 'string' || !quote.trim()) return;
+    evidence.push({ id: evidence.length + 1, title, quote: quote.slice(0, 560), sourceId, versionId,
+      ...(Number.isInteger(start) && Number.isInteger(end) && { start, end }) });
+  };
+  for (const passage of (change.delta?.removed ?? []).slice(0, 2)) {
+    add(`${source.title} · previous version`, passage.quote, source.id, before.id, passage.start, passage.end);
+  }
+  for (const passage of (change.delta?.added ?? []).slice(0, 2)) {
+    add(`${source.title} · proposed version`, passage.quote, source.id, after.id, passage.start, passage.end);
+  }
+  for (const hit of (change.affected ?? []).slice(0, 2)) {
+    const target = getSource(state, hit.sourceId);
+    const pinned = target?.versions.find((entry) => entry.id === hit.base);
+    if (!target || !pinned) continue;
+    // Send the one passage closest to the change, not the whole record.
+    const changed = [...(change.delta?.removed ?? []), ...(change.delta?.added ?? [])].map((passage) => passage.quote).join(' ');
+    const [closest] = findEvidence({ ...state, sources: [{ ...target, current: pinned.id, versions: [pinned] }] },
+      changed, { baseline: true, history: true, limit: 1 });
+    if (closest) add(`${target.title} · affected record`, closest.quote, target.id, pinned.id, closest.start, closest.end);
+  }
+  return { title: source.title, evidence };
+}
+
+export function createApp(env = process.env, store, options = {}) {
   const app = express();
+  const request = typeof options.fetch === 'function' ? options.fetch : fetch;
   const isDemo = env.DEMO_MODE !== 'false';
   const cloud = env.CLOUD_DEMO === 'true';
   const secure = env.NODE_ENV === 'production' || cloud;
@@ -85,6 +119,40 @@ export function createApp(env = process.env, store) {
   }
   const key = env.DEMO_SESSION_SECRET || randomBytes(32).toString('hex');
   const demoLogin = env.PRISM_DEMO_LOGIN === 'true' ? createDemoLogin(env, store, { secure }) : undefined;
+  // Adaption is disabled by default. It is opt-in through environment variables
+  // and only reachable in the synthetic demo-login preview when the operator
+  // asserts synthetic-only use. Token accounts never call a model.
+  const adaption = adaptionConfig(env);
+  const adaptionEnabled = Boolean(adaption) && Boolean(demoLogin)
+    && env.ADAPTION_ENABLED === 'true' && env.ADAPTION_SYNTHETIC_ONLY === 'true';
+  // Demo login is open to anyone who reaches the URL, so model calls are capped.
+  // The counts live in this process: they are not a spending limit at the provider.
+  const rawHourly = env.ADAPTION_HOURLY_LIMIT?.trim();
+  const parsedHourly = rawHourly ? Number(rawHourly) : 60;
+  const hourlyCalls = Number.isFinite(parsedHourly) && parsedHourly >= 0 ? parsedHourly : 60;
+  let recentCalls = [];
+  let activeCalls = 0;
+  async function generate(req, res, question, evidence) {
+    const now = Date.now();
+    recentCalls = recentCalls.filter((time) => now - time < 3_600_000);
+    if (activeCalls >= 3 || !(recentCalls.length < hourlyCalls)) {
+      return { status: 'unavailable', reason: 'rate_limit', provider: 'Adaption', model: adaption.model, latencyMs: 0 };
+    }
+    recentCalls.push(now);
+    activeCalls += 1;
+    const closed = new AbortController();
+    const abort = () => closed.abort();
+    res.once('close', abort);
+    try {
+      const generated = await explainWithAdaption({ question, evidence, config: adaption, request, signal: closed.signal });
+      // The call can take many seconds. Do not answer a session that ended meanwhile.
+      if (!await store.session(req.actor.workspace, req.session)) throw new Problem(401, 'Your session ended. Choose an identity to continue.');
+      return generated;
+    } finally {
+      activeCalls -= 1;
+      res.off('close', abort);
+    }
+  }
   const configured = JSON.parse(env.NEXUS_ACCOUNTS || '[]');
   const roles = prism ? ['reviewer', 'contributor', 'reader'] : ['reviewer', 'contributor'];
   if (!isDemo && !demoLogin && (!(prism ? env.PRISM_DATABASE_URL : env.DATABASE_URL) || !Array.isArray(configured)
@@ -139,8 +207,19 @@ export function createApp(env = process.env, store) {
     res.set('Cache-Control', 'no-store');
     next();
   });
-  if (env.CLOUD_DEMO !== 'true') {
-    app.use('/api', rateLimit({ windowMs: 60_000, limit: 150, standardHeaders: 'draft-8', legacyHeaders: false }));
+  const apiLimit = (limitOptions) => rateLimit({
+    windowMs: 60_000, standardHeaders: 'draft-8', legacyHeaders: false,
+    ...(demoLogin && { validate: { xForwardedForHeader: false } }), ...limitOptions,
+  });
+  if (demoLogin) {
+    // Give each verified demo session cookie its own budget while keeping unverified
+    // requests and aggregate traffic under bounded shared ceilings.
+    app.use('/api',
+      apiLimit({ limit: 150, skip: (req) => !demoLogin.cookieSession(req), keyGenerator: (req) => demoLogin.cookieSession(req) }),
+      apiLimit({ limit: 150, skip: (req) => Boolean(demoLogin.cookieSession(req)) }),
+      apiLimit({ limit: 1500 }));
+  } else if (env.CLOUD_DEMO !== 'true') {
+    app.use('/api', apiLimit({ limit: 150 }));
   }
   app.use('/api', express.json({ limit: '72kb' }), (req, _res, next) => {
     if (!['GET', 'HEAD'].includes(req.method) && req.get('X-Nexus-Request') !== '1') return next(new Problem(403, 'Use the application to submit this request.'));
@@ -184,7 +263,7 @@ export function createApp(env = process.env, store) {
   const proposer = (req) => isDemo ? { ...demoContributor, workspace: req.actor.workspace } : req.actor;
   app.get('/api/state', async (req, res) => {
     const { disclosures, ...state } = await withState(req, (workspace) => workspace);
-    res.json({ ...state, ...(prism && { prism: true, department: req.actor.department }), ...(demoLogin && { session: req.session, identityTitle: req.actor.title }), demo: isDemo, storage: store.kind, role: req.actor.role, actor: req.actor.id, kinds, model: model?.name ?? null });
+    res.json({ ...state, ...(prism && { prism: true, department: req.actor.department }), ...(demoLogin && { session: req.session, identityTitle: req.actor.title }), demo: isDemo, storage: store.kind, role: req.actor.role, actor: req.actor.id, kinds, model: model?.name ?? null, ...(adaptionEnabled && { adaption: { available: true, model: adaption.model } }) });
   });
   app.get('/api/prism', async (req, res) => {
     requirePrism();
@@ -256,12 +335,42 @@ export function createApp(env = process.env, store) {
     if (typeof query !== 'string' || !query.trim() || query.length > 1000 || typeof followup !== 'string' || followup.length > 1000) {
       throw new Problem(400, 'Enter a question of up to 1,000 characters.');
     }
+    const explain = async (text, evidence, base, stillReadable = async () => true) => {
+      if (!adaptionEnabled || useModel !== true || !evidence.length) return res.json(base);
+      const generated = await generate(req, res, text, evidence);
+      if (!await stillReadable()) {
+        return res.json({ mode: 'abstained', citations: [], answer: 'An approved package became unavailable while this was being answered. Search again.' });
+      }
+      return res.json({ ...base, citations: evidence, adaption: generated });
+    };
     if (prism && req.body.purpose != null) {
       const packages = await store.released(req.actor, packagePurpose(req.body.purpose));
-      return res.json(await answer(query, releasedEvidence(packages, query)));
+      const evidence = releasedEvidence(packages, query);
+      // A package revoked or expired during the model call must not be returned.
+      return explain(query, evidence, await answer(query, evidence), async () => {
+        const current = new Set((await store.released(req.actor, req.body.purpose)).map((item) => item.id));
+        return evidence.every((entry) => current.has(entry.sourceId));
+      });
     }
     const evidence = await withState(req, (state) => findEvidence(state, query, { followup, history: history === true, includeRejected: !prism }));
-    res.json(await answer(followup ? `Previous question: ${followup}\nCurrent question: ${query}` : query, evidence, useModel === true ? model : undefined));
+    const text = followup ? `Previous question: ${followup}\nCurrent question: ${query}` : query;
+    return explain(text, evidence, await answer(text, evidence, useModel === true ? model : undefined));
+  });
+  app.post('/api/changes/:id/explain', workspaceLimit(10), async (req, res) => {
+    requirePrism();
+    if (!adaptionEnabled) throw new Problem(404, 'API route does not exist.');
+    const detail = await withState(req, (state) => {
+      const change = state.changes.find((entry) => entry.id === req.params.id);
+      const built = change && changeEvidence(state, change);
+      if (!built) throw new Problem(404, 'Memory PR does not exist.');
+      return built;
+    });
+    if (!detail.evidence.length) {
+      return res.json({ citations: [], adaption: { status: 'abstained', provider: 'Adaption', model: adaption.model, latencyMs: 0,
+        uncertainty: 'No changed passages or affected records were available.' } });
+    }
+    const generated = await generate(req, res, `Explain the impact of the change to ${detail.title}.`, detail.evidence);
+    res.json({ citations: detail.evidence, adaption: generated });
   });
   app.post('/api/preflight', async (req, res) => {
     const proposed = req.body?.proposed;

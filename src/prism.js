@@ -20,7 +20,7 @@
 //
 // Private record (owner vault only), in state.disclosures, newest first:
 //   { id, packageId, workspace, ownerDepartment, sourceId, versionId, versionHash,
-//     recipientDepartment, purpose, fields, expiresAt, status, proposedBy,
+//     recipientDepartment, purpose, fields, reason, expiresAt, status, proposedBy,
 //     proposedAt, reviewedBy, reviewedAt, note, closedBy, closedAt }
 //   status: pending -> approved | rejected | revoked | invalidated
 //           approved -> revoked | invalidated
@@ -38,7 +38,7 @@ export const departments = Object.freeze(['hr', 'finance', 'business', 'engineer
 export const purposes = Object.freeze(['delivery-planning']);
 export const scheduleImpacts = Object.freeze(['none', 'possible', 'confirmed']);
 export const mitigations = Object.freeze(['none', 'planned', 'in-progress', 'complete']);
-export const limits = Object.freeze({ delayDays: 365, component: 32, lifetimeDays: 90, note: 1000, records: 200, events: 5000 });
+export const limits = Object.freeze({ delayDays: 365, component: 32, lifetimeDays: 90, reason: 280, note: 1000, records: 200, events: 5000 });
 
 const roles = ['contributor', 'reviewer'];
 // Allow-list: a source in any other revalidation status cannot back a disclosure.
@@ -107,13 +107,15 @@ function audit(state, actor, action, record, now) {
     disclosureId: record.id, sourceId: record.sourceId });
 }
 
-// input: exactly { sourceId, recipientDepartment, purpose, expiresAt, fields }.
+// input: { sourceId, recipientDepartment, purpose, expiresAt, fields, reason? }.
 // Either role may propose. Returns the new pending record.
 export function proposeDisclosure(state, actor, input, now = Date.now()) {
   checkActor(actor);
-  requireValue(exactKeys(input, ['sourceId', 'recipientDepartment', 'purpose', 'expiresAt', 'fields']),
-    400, 'Provide only the source, recipient, purpose, expiry and fields.');
-  const { sourceId, recipientDepartment, purpose } = input;
+  requireValue(exactKeys(input, ['sourceId', 'recipientDepartment', 'purpose', 'expiresAt', 'fields'], ['reason']),
+    400, 'Provide only the source, recipient, purpose, expiry, fields and optional reason.');
+  const { sourceId, recipientDepartment, purpose, reason = '' } = input;
+  requireValue(typeof reason === 'string' && reason.length <= limits.reason && reason.isWellFormed() && !reason.includes('\0'),
+    400, `Enter a reason for sharing of up to ${limits.reason} characters.`);
   requireValue(departments.includes(recipientDepartment) && recipientDepartment !== actor.department,
     400, 'Select another department as the recipient.');
   requireValue(purposes.includes(purpose), 400, 'Select a supported purpose.');
@@ -132,7 +134,7 @@ export function proposeDisclosure(state, actor, input, now = Date.now()) {
   const record = {
     id: randomUUID(), packageId: null, workspace: actor.workspace, ownerDepartment: actor.department,
     sourceId: source.id, versionId: version.id, versionHash: version.hash,
-    recipientDepartment, purpose, fields, expiresAt: new Date(expires).toISOString(), status: 'pending',
+    recipientDepartment, purpose, fields, reason: reason.trim(), expiresAt: new Date(expires).toISOString(), status: 'pending',
     proposedBy: actor.id, proposedAt: new Date(now).toISOString(),
     reviewedBy: null, reviewedAt: null, note: '', closedBy: null, closedAt: null,
   };

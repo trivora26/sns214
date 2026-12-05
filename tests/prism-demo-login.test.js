@@ -28,7 +28,10 @@ async function serve(t, env, store = createPrismStore(env.PRISM_DATABASE_URL)) {
         ...(client?.session && { 'X-Nexus-Session': client.session }), ...headers },
       body: body && JSON.stringify(body),
     });
-    const result = { status: response.status, body: await response.json(), cookie: response.headers.get('set-cookie') };
+    const text = await response.text();
+    let parsed = text;
+    try { parsed = JSON.parse(text); } catch {}
+    const result = { status: response.status, body: parsed, cookie: response.headers.get('set-cookie') };
     seen.push(JSON.stringify(result.body));
     return result;
   };
@@ -198,4 +201,62 @@ test('the built interface carries no credential or session secret references', a
   // The one 64-character hex string expected is the public benchmark corpus hash.
   const { corpusSha256 } = JSON.parse(await readFile(new URL('../bench/results/summary.json', import.meta.url), 'utf8'));
   assert.deepEqual((bundle.match(/[a-f0-9]{64}/g) ?? []).filter((value) => value !== corpusSha256), []);
+});
+
+test('demo-login mode isolates verified sessions while bounding unverified and rotated-cookie traffic', async (t) => {
+  const sessions = new Map();
+  const memoryStore = {
+    kind: 'memory',
+    async openSession(workspace, id, identity) { sessions.set(`${workspace}:${id}`, identity); },
+    async session(workspace, id) { return sessions.get(`${workspace}:${id}`); },
+    async closeSession(workspace, id) { sessions.delete(`${workspace}:${id}`); },
+    async run(_actor, fn) { return fn({ sources: [], changes: [], discoveries: [], events: [], disclosures: [] }); },
+  };
+  const { call, login } = await serve(t, demoEnv(), memoryStore);
+  const alice = await login('buyer');
+  const bob = await login('planner');
+
+  // Exhaust Alice's 150/min verified-session budget (login used 1 request: GET /state).
+  for (let i = 0; i < 149; i += 1) {
+    assert.equal((await call(alice, 'state', undefined, 'GET', { 'X-Forwarded-For': `10.0.0.${i % 200}` })).status, 200);
+  }
+  assert.equal((await call(alice, 'state', undefined, 'GET', { 'X-Forwarded-For': '10.0.1.1' })).status, 429);
+
+  // Bob's separate verified session still has its full budget, and new sign-ins succeed.
+  assert.equal((await call(bob, 'state')).status, 200);
+  const carol = await login('reviewer');
+  assert.equal((await call(carol, 'state')).status, 200);
+
+  // Rotating forged/unsigned cookies hits the 150/min unverified ceiling (not separate buckets).
+  for (let i = 0; i < 147; i += 1) {
+    const forged = { cookie: `nexus_prism=${randomUUID()}.${'A'.repeat(43)}` };
+    const res = await call(forged, 'state', undefined, 'GET', { 'X-Forwarded-For': `192.0.2.${i % 250}` });
+    assert.equal(res.status, 401);
+  }
+  const blocked = await call({ cookie: `nexus_prism=${randomUUID()}.${'B'.repeat(43)}` }, 'state', undefined, 'GET', { 'X-Forwarded-For': '198.51.100.99' });
+  assert.equal(blocked.status, 429);
+
+  // Rotating sign-in cookies hits the bounded shared sign-in ceiling (60 unverified / 120 aggregate).
+  let signIn429 = false;
+  let rotatingCookie = bob.cookie;
+  for (let i = 0; i < 125; i += 1) {
+    const res = await call({ cookie: rotatingCookie }, 'session', { identity: 'buyer' }, 'POST', { 'X-Forwarded-For': `203.0.113.${i % 250}` });
+    if (res.status === 429) {
+      signIn429 = true;
+      break;
+    }
+    assert.equal(res.status, 201);
+    rotatingCookie = res.cookie.split(';')[0];
+  }
+  assert.equal(signIn429, true);
+
+  // Non-demo-login mode keeps the existing 150/min shared IP limit.
+  const legacy = await serve(t, { DEMO_MODE: 'true' }, {
+    kind: 'memory',
+    async run(_workspace, fn) { return fn({ sources: [], changes: [], discoveries: [], events: [] }); },
+  });
+  for (let i = 0; i < 150; i += 1) {
+    assert.equal((await legacy.call(undefined, 'state', undefined, 'GET', { 'X-Forwarded-For': `10.1.0.${i}` })).status, 200);
+  }
+  assert.equal((await legacy.call(undefined, 'state', undefined, 'GET', { 'X-Forwarded-For': '10.1.1.1' })).status, 429);
 });

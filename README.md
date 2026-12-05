@@ -1,6 +1,8 @@
-# Neural Nexus
+# Neural Nexus — Living Organizational Memory
 
-Neural Nexus is an organizational decision continuity platform for TRIVORA Project Echo. It tracks the evidence behind decisions and shows what needs revalidation when a source changes.
+Decisions often outlast the people who made them. Neural Nexus **remembers** organizational decisions and their evidence, **discovers** historical solutions across projects, and **evolves** approved guidance when evidence changes. Knowledge CI traces real source dependencies and Memory PR records a human review before revised guidance becomes current.
+
+The Neon-hosted demo uses synthetic sessions. Private workspaces can persist in PostgreSQL. Ask Nexus returns version-pinned evidence; an optional local model selects among already retrieved passages. The published 30-question synthetic benchmark and the current deployment limits are documented in the [evaluation](docs/EVALUATION.md) and [readiness audit](docs/FINAL_READINESS_AUDIT.md).
 
 ## Try the demo
 
@@ -35,10 +37,12 @@ Set `TEST_DATABASE_URL` to a **disposable** PostgreSQL database, run `npm run mi
 
 - [Judge walkthrough and presentation outline](docs/DEMO.md)
 - [Architecture and requirements traceability](docs/ARCHITECTURE.md)
-- [Data model and governance](docs/GOVERNANCE.md)
-- [Deployment and operator guide](docs/OPERATIONS.md)
+- [Security, governance and credential response](docs/SECURITY_AND_GOVERNANCE.md)
+- [Deployment and operations](docs/DEPLOYMENT_AND_OPERATIONS.md)
 - [AI implementation and benchmark](docs/EVALUATION.md)
-- [Research and third-party disclosure](docs/RESEARCH_AND_DIFFERENTIATION.md)
+- [Research and differentiation](docs/RESEARCH_AND_DIFFERENTIATION.md)
+- [Third-party disclosure](docs/THIRD_PARTY_DISCLOSURE.md)
+- [Readiness audit and model routing](docs/FINAL_READINESS_AUDIT.md)
 - [Implementation ledger](docs/IMPLEMENTATION_STATUS.md)
 - [Original TRIVORA brief](PROJECT%20ECHO.pdf)
 

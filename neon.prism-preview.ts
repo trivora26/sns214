@@ -5,6 +5,11 @@ const env = {
   PRISM_DATABASE_URL: { value: process.env.PRISM_DATABASE_URL, required: true },
   PRISM_DEMO_SESSION_SECRET: { value: process.env.PRISM_DEMO_SESSION_SECRET, required: true },
   PRISM_DEMO_WORKSPACE: { value: process.env.PRISM_DEMO_WORKSPACE, required: true },
+  ADAPTION_ENABLED: { value: process.env.ADAPTION_ENABLED, required: false },
+  ADAPTION_SYNTHETIC_ONLY: { value: process.env.ADAPTION_SYNTHETIC_ONLY, required: false },
+  ADAPTION_API_KEY: { value: process.env.ADAPTION_API_KEY, required: false },
+  ADAPTION_MODEL_ID: { value: process.env.ADAPTION_MODEL_ID, required: false },
+  ADAPTION_HOURLY_LIMIT: { value: process.env.ADAPTION_HOURLY_LIMIT, required: false },
 };
 
 export default defineConfig({

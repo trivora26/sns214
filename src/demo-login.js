@@ -46,6 +46,7 @@ export function createDemoLogin(env, store, { secure }) {
   const view = (key) => ({ identity: key, ...demoIdentities[key] });
 
   return {
+    cookieSession,
     async authenticate(req) {
       const id = cookieSession(req);
       const key = id && await store.session(workspace, id);
@@ -62,7 +63,18 @@ export function createDemoLogin(env, store, { secure }) {
       req.session = id;
     },
     mount(app) {
-      app.post('/api/session', rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }), async (req, res) => {
+      const limit = (limitOptions) => rateLimit({
+        windowMs: 60_000, standardHeaders: 'draft-8', legacyHeaders: false,
+        validate: { xForwardedForHeader: false }, ...limitOptions,
+      });
+      app.post('/api/session',
+        // Separate verified sessions get independent switch budgets; unverified callers
+        // and aggregate requests stay under bounded shared ceilings so rotating cookies
+        // cannot bypass the limit.
+        limit({ limit: 30, skip: (req) => !cookieSession(req), keyGenerator: (req) => cookieSession(req) }),
+        limit({ limit: 60, skip: (req) => Boolean(cookieSession(req)) }),
+        limit({ limit: 120 }),
+        async (req, res) => {
         const key = req.body?.identity;
         if (Object.keys(req.body ?? {}).length !== 1 || typeof key !== 'string' || !Object.hasOwn(demoIdentities, key)) {
           throw new Problem(400, 'Choose one of the listed demo identities.');

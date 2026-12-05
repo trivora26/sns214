@@ -2,6 +2,7 @@ import './style.css';
 import { renderPrism, packageFields } from './prism-ui.js';
 import benchmark from '../bench/results/summary.json';
 import { icon, esc, cap, status, tag, dept, deptName, time, notice, empty, inspector } from './ui.js';
+import { boundaryArt, knowledgeMapArt, lineageArt, markChangedWords } from './art.js';
 
 const overviewLink = ['overview', 'Overview', 'layout-dashboard'];
 const navGroups = [
@@ -26,6 +27,7 @@ let state;
 let token = sessionStorage.getItem('nexus_access') ?? '';
 let response;
 let brief;
+let explanation;
 let proposal = '';
 let question = '';
 let selectedChange;
@@ -37,14 +39,16 @@ let session = new AbortController();
 let evidenceRequests = new AbortController();
 let releaseRefresh;
 let prismRead = 0;
+const releasedQuestionsShown = new Set();
+const normalizeQuestion = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const selectedPage = () => visibleNav().some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 const source = (id) => state.sources.find((entry) => entry.id === id);
 const version = (item, id = item?.current) => item?.versions.find((entry) => entry.id === id);
 const pending = () => state.changes.filter((entry) => entry.status === 'review required');
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const canWrite = () => !(state.prism && state.role === 'reader');
-const button = (label, action, glyph, css = '') => `<button class="button ${css}" data-action="${action}">${glyph ? icon(glyph) : ''}${esc(label)}</button>`;
-const link = (label, page, css = '') => `<a class="button ${css}" href="#${page}">${esc(label)} ${icon('arrow-right')}</a>`;
+const button = (label, action, glyph, css = '', ariaLabel = '') => `<button class="button ${css}" data-action="${action}"${ariaLabel ? ` aria-label="${esc(ariaLabel)}"` : ''}>${glyph ? icon(glyph) : ''}${esc(label)}</button>`;
+const link = (label, page, css = '', ariaLabel = '') => `<a class="button ${css}" href="#${page}"${ariaLabel ? ` aria-label="${esc(ariaLabel)}"` : ''}>${esc(label)} ${icon('arrow-right')}</a>`;
 const kindIcon = (kind) => ({ policy: 'shield-check', decision: 'git-branch', runbook: 'book-open', project: 'network', incident: 'activity', issue: 'activity' }[kind] ?? 'file-text');
 const ROLE_LABELS = { reviewer: 'Reviewer', contributor: 'Contributor', reader: 'Reader, read only' };
 const workspaceLabel = () => state.demo ? 'Synthetic demo workspace' : state.session ? 'Synthetic preview workspace' : 'Private workspace';
@@ -52,7 +56,7 @@ const workspaceLabel = () => state.demo ? 'Synthetic demo workspace' : state.ses
 function invalidateEvidence() {
   evidenceRequests.abort();
   evidenceRequests = new AbortController();
-  response = brief = undefined;
+  response = brief = explanation = undefined;
   question = proposal = '';
 }
 
@@ -60,6 +64,8 @@ function switchIdentity(next) {
   session.abort();
   session = new AbortController();
   invalidateEvidence();
+  askedReleased = false;
+  releasedQuestionsShown.clear();
   clearInterval(releaseRefresh);
   prismRead += 1;
   prismView = undefined;
@@ -79,25 +85,41 @@ function switchIdentity(next) {
 // The synthetic PRISM preview offers fixed identities. The server alone decides
 // what each one may do; these cards only name the choice.
 const demoRoles = [
-  ['buyer', 'Procurement Buyer', 'Procurement', 'package-plus', 'Add private sources and propose delivery releases. Cannot approve them.'],
-  ['reviewer', 'Independent Reviewer', 'Procurement', 'shield-check', 'Inspect evidence, then approve, reject or revoke proposed releases.'],
-  ['planner', 'Production Planner', 'Production', 'factory', 'Read approved delivery packages. Procurement sources stay private.'],
+  ['buyer', 'Procurement Buyer', 'Procurement', 'package-plus', 'Origin contributor', 'Add private sources and propose delivery releases. Cannot approve them.'],
+  ['reviewer', 'Independent Reviewer', 'Procurement', 'shield-check', 'Approval gate', 'Inspect evidence, then approve, reject or revoke proposed releases.'],
+  ['planner', 'Production Planner', 'Production', 'factory', 'Read-only recipient', 'Read approved delivery packages. Procurement sources stay private.'],
 ];
 let unconfirmedSignOut = '';
 
 function showRoles(message = '', busy = '') {
   document.title = 'Choose an identity · Neural Nexus';
   root.innerHTML = `<main id="main" tabindex="-1" class="role-login" aria-busy="${Boolean(busy)}">
-    <header><span class="brand-mark">${icon('network')}</span><h1>NEURAL NEXUS</h1><p>Choose a synthetic demo identity. This is not single sign-on.</p></header>
-    <p class="role-status" role="status">${busy === 'signout' ? 'Signing out…' : busy ? 'Opening workspace…' : ''}</p>
-    <p class="form-error" role="alert">${esc(message)}</p>
-    ${unconfirmedSignOut && !busy ? `<div class="row-actions">${button('Retry sign-out', 'retry-signout', 'x')}</div>` : ''}
-    <ul class="role-list">${demoRoles.map(([key, name, department, glyph, description]) => `<li class="role-row">
-      <span class="role-glyph">${icon(glyph)}</span>
-      <div class="role-text"><h2>${esc(name)}</h2>${dept(department.toLowerCase())}<p>${esc(description)}</p></div>
-      <button class="button primary" data-action="signin:${key}" aria-label="Continue as ${esc(name)}" ${busy ? 'disabled' : ''}>${busy === key ? 'Opening…' : 'Continue'} ${icon('arrow-right')}</button>
-    </li>`).join('')}</ul>
-    <p class="hint">Synthetic demonstration. Anyone with this link can choose any identity, so enter no real data. These separate demo identities do not show that two different people took part.</p>
+    <header class="role-intro">
+      <span class="role-mark">${icon('network')}</span>
+      <h1>NEURAL NEXUS</h1>
+      <p class="role-lead">Organizational memory with a boundary you can see.</p>
+      <p class="role-sub">Each department keeps its own vault. A few typed facts reach another department only after a separate person approves them.</p>
+    </header>
+    <section class="role-choose" aria-labelledby="role-choose-title">
+      <h2 id="role-choose-title">Choose a demonstration identity</h2>
+      <p class="role-hint">The demonstration runs in this order. Each identity has one action.</p>
+      <p class="role-status" role="status">${busy === 'signout' ? 'Signing out…' : busy ? 'Opening workspace…' : ''}</p>
+      <p class="form-error" role="alert">${esc(message)}</p>
+      ${unconfirmedSignOut && !busy ? `<div class="row-actions">${button('Retry sign-out', 'retry-signout', 'x')}</div>` : ''}
+      <ol class="role-list">${demoRoles.map(([key, name, department, glyph, posture, description], index) => `<li class="role-row">
+        <span class="role-num" aria-hidden="true">${index + 1}</span>
+        <div class="role-text">
+          <h3>${esc(name)}</h3>
+          <p class="role-meta">${dept(department.toLowerCase())}<span aria-hidden="true">·</span><span>${esc(posture)}</span></p>
+          <p>${esc(description)}</p>
+        </div>
+        <button class="button role-action" data-action="signin:${key}" aria-label="Continue as ${esc(name)}" ${busy ? 'disabled' : ''}>${icon(glyph)}${busy === key ? 'Opening…' : 'Continue'}</button>
+      </li>`).join('')}</ol>
+      <div class="notice notice-warning role-disclaimer">${icon('triangle-alert')}<div><strong>Synthetic demonstration</strong><p>Anyone with this link can choose any identity, so enter no real data. These separate demo identities do not show that two different people took part.</p></div></div>
+    </section>
+    <section class="role-art" aria-label="How sharing works">
+      ${boundaryArt({ tone: 'dark' })}
+    </section>
   </main>`;
 }
 
@@ -183,11 +205,27 @@ function notify(message, bad = false) {
   notify.timer = setTimeout(() => toast.className = '', bad ? 10000 : 4500);
 }
 
+async function syncPrismView(identity = session) {
+  if (!state?.prism) return;
+  const read = ++prismRead;
+  try {
+    const view = await api(`prism?purpose=${deliveryPurpose}`, { identity });
+    if (identity.signal.aborted || read !== prismRead) return;
+    prismView = view;
+  } catch (error) {
+    if (identity.signal.aborted) throw error;
+  }
+}
+
 async function load(identity = session, sessionId) {
   try {
     const updated = await api('state', { identity, ...(sessionId && { sessionId }) });
     identity.signal.throwIfAborted();
     state = updated;
+    if (state.prism && selectedPage() !== 'prism') {
+      await syncPrismView(identity);
+      identity.signal.throwIfAborted();
+    }
     clearInterval(releaseRefresh);
     if (state.prism) releaseRefresh = setInterval(refreshVisibleReleases, 15_000);
     render();
@@ -216,11 +254,24 @@ function radarCard(item, compact = false) {
     ? `<blockquote>${esc(item.solution.quote)}</blockquote>`
     : '<p>The incident has no extracted resolution.</p>';
   if (compact) {
-    return `<article class="radar">
-      <h3>${esc(issue.title)}</h3>
-      <p class="meta">Possible relationship with ${esc(incident.title)}. Not a verified root cause.</p>
+    const shared = (item.evidence?.overlap ?? []).slice(0, 4);
+    return `<article class="radar radar-compact">
+      <div class="radar-pair">
+        <div class="radar-pair-side">
+          <p class="meta">Current issue · ${esc(issue.project || 'No project')}</p>
+          <p class="record-title">${esc(issue.title)}</p>
+        </div>
+        <div class="radar-pair-bridge" aria-hidden="true">
+          <svg class="art-svg" viewBox="0 0 120 24" preserveAspectRatio="none" focusable="false"><path d="M4 12 C40 0 80 24 116 12" class="bridge-line" /><circle cx="4" cy="12" r="3.5" class="bridge-end" /><circle cx="116" cy="12" r="3.5" class="bridge-end" /></svg>
+        </div>
+        <div class="radar-pair-side">
+          <p class="meta">Past incident · ${esc(incident.project || 'No project')}</p>
+          <p class="record-title">${esc(incident.title)}</p>
+        </div>
+      </div>
+      <p class="radar-shared"><span class="meta">Possible relationship · Not a verified root cause.</span>${shared.length ? ` Shared terms: ${shared.map((term) => `<span class="term">${esc(term)}</span>`).join(' ')}` : ''}</p>
       ${solution}
-      ${button('View incident evidence', `evidence:${incident.id}:${item.incidentVersion}`, 'book-open', 'quiet')}
+      ${button('View incident evidence', `evidence:${incident.id}:${item.incidentVersion}`, 'book-open', 'quiet', `View incident evidence for ${incident.title}`)}
     </article>`;
   }
   const conditions = incidentVersion.text.match(/(?:This applies when|Applies when|Conditions:|Requires)[^.?!\n]*[.?!]?/i)?.[0];
@@ -267,7 +318,7 @@ function eventRow(event, detailed = false) {
   return `<li class="event" data-row data-category="${category}" data-record="${esc(subject)}" data-person="${esc(event.actor)}">
     ${icon(EVENT_GLYPH[category])}
     <div class="list-main"><strong>${esc(event.action)}</strong><p class="meta">${esc(subject)} · ${esc(event.actor)} · ${time(event.at)}</p>${marked}</div>
-    ${event.changeId ? button('View', `change:${event.changeId}`, 'chevron-right', 'quiet') : ''}
+    ${event.changeId ? button('View', `change:${event.changeId}`, 'chevron-right', 'quiet', `View ${event.action} for ${subject}`) : ''}
     ${technical}
   </li>`;
 }
@@ -280,45 +331,120 @@ function evaluationCard() {
   </div></details>`;
 }
 
+function attentionSentence(changes, releases) {
+  if (!changes && !releases) return 'Nothing is waiting for a decision.';
+  const parts = [changes ? plural(changes, 'source change') : '', releases ? plural(releases, 'release proposal') : ''].filter(Boolean);
+  return `${parts.join(' and ')} ${changes + releases === 1 ? 'is' : 'are'} waiting.`;
+}
+
+function knowledgeMapSection() {
+  const heading = '<div class="section-head"><div><h2>Knowledge map</h2><p class="meta">Your vault’s sources and the dependency links people recorded. Each arrow runs from a source to a record that depends on it.</p></div></div>';
+  if (!state.sources.length) {
+    return `<section class="section-block overview-map">${heading}${empty('No sources to map yet', canWrite() ? {
+      purpose: 'The map draws the sources in your vault and the dependency links between them.',
+      reason: 'This vault has no sources yet.',
+      nextAction: 'Add a source, and link later sources to the evidence they rely on.',
+      outcome: 'Linked records appear here, and a proposed change shows which of them it reaches.',
+      actionHtml: button('Add first source', 'ingest', 'plus'),
+    } : {
+      purpose: 'The map draws the sources in your vault and the dependency links between them.',
+      reason: 'This vault has no sources yet, and this identity is read only.',
+      nextAction: 'Contributors in your department add sources.',
+      outcome: 'Linked records appear here once they exist.',
+    })}</section>`;
+  }
+  return `<section class="section-block overview-map">${heading}${knowledgeMapArt(state)}</section>`;
+}
+
 function overview() {
   const open = pending();
+  const pendingReleases = state.prism ? (prismView?.outgoing ?? []).filter((item) => item.status === 'pending') : [];
+  const attentionCount = open.length + pendingReleases.length;
   const newest = state.changes.slice(0, 4);
   const activeDiscoveries = state.discoveries.filter((item) => item.feedback !== 'dismissed');
   const policy = state.sources.find((item) => item.kind === 'policy' && item.title === 'Production retry policy');
   const latest = state.changes.find((item) => item.sourceId === policy?.id);
   const simulation = state.demo && (!latest || latest.status === 'rejected');
-  return `${heading('Intelligence overview', 'What needs your attention, what changed, and what was discovered.')}
-  <div class="page">
-    <section class="panel ${open.length ? 'attention' : ''}">
-      <h2>Needs your attention</h2>
-      ${open.length
-        ? `<ul class="list">${open.slice(0, 4).map((change, index) => `<li class="list-row">
-            <div class="list-main"><strong>${esc(source(change.sourceId)?.title ?? 'Unavailable record')}</strong><p class="meta">${esc(`${plural(change.affected.length, 'linked record')}. ${state.role !== 'reviewer' ? 'Waiting for a reviewer.' : change.by === state.actor ? 'You proposed this, so another reviewer must approve it.' : 'Waiting for your decision.'}`)}</p></div>
-            ${status(change.status)}${button('Inspect impact', `change:${change.id}`, 'arrow-right', index === 0 ? 'primary' : '')}
-          </li>`).join('')}</ul>
-          ${open.length > 4 ? `<p class="meta">${open.length - 4} more in Memory PR.</p>` : ''}`
-        : `<p>No reviews are waiting.</p>
-          <div class="row-actions">${simulation ? button('Simulate policy update', 'propose', 'git-branch', 'primary') : latest ? button('View change impact', `change:${latest.id}`, 'workflow', 'primary') : link('Open Knowledge Library', 'library', 'primary')}
-          ${state.demo && latest ? button('Reset demo', 'reset', 'history', 'danger') : ''}</div>`}
-      ${state.prism ? '<p class="hint">Release requests and delivery packages are in the sharing workspace. <a href="#prism">Open sharing</a></p>' : ''}
-    </section>
-    <section class="panel">
-      <div class="section-head"><h2>What changed</h2>${link('Open Knowledge CI', 'ci', 'quiet')}</div>
-      ${newest.length ? `<ul class="list">${newest.map((change) => `<li class="list-row">
-        <div class="list-main"><strong>${esc(source(change.sourceId)?.title ?? 'Unavailable record')}</strong><p class="meta">${time(change.reviewedAt ?? change.at)}</p></div>
-        ${status(change.status)}${button('View', `change:${change.id}`, 'chevron-right', 'quiet')}
-      </li>`).join('')}</ul>` : '<p>No source versions have been proposed.</p>'}
-      <h3>Recent activity</h3>
-      ${state.events.length ? `<ol class="events">${state.events.slice(0, 4).map((event) => eventRow(event)).join('')}</ol>` : '<p>No activity recorded yet.</p>'}
-      <p class="meta">${plural(state.sources.length, 'source')} in this workspace.</p>
-      ${link('View timeline', 'timeline', 'quiet')}
-    </section>
-    <section class="panel">
-      <h2>What was discovered</h2>
-      ${activeDiscoveries.length ? radarCard(activeDiscoveries[0], true) : '<p>No cross-project matches yet.</p>'}
-      ${link('Open Radar', 'radar', 'quiet')}
-    </section>
-    ${state.demo ? evaluationCard() : ''}
+  const now = Date.now();
+  const releaseSourceTitle = (item) => prismView?.sources?.find((entry) => entry.id === item.sourceId)?.title ?? source(item.sourceId)?.title ?? 'Unavailable record';
+  const releaseMeta = (item) => {
+    const component = item.fields?.component ? `${item.fields.component} · ` : '';
+    if (Date.parse(item.expiresAt) <= now) return `${component}Release proposal expired before review. Reject or revoke it in sharing.`;
+    if (state.role !== 'reviewer') return `${component}Release proposal · Waiting for a reviewer.`;
+    if (item.proposedBy === state.actor) return `${component}Release proposal · You proposed this, so another reviewer must approve it.`;
+    return `${component}Release proposal · Waiting for your decision.`;
+  };
+  const changeRows = open.slice(0, 4).map((change, index) => {
+    const title = source(change.sourceId)?.title ?? 'Unavailable record';
+    const who = state.role !== 'reviewer' ? 'Waiting for a reviewer.' : change.by === state.actor ? 'You proposed this, so another reviewer must approve it.' : 'Waiting for your decision.';
+    return `<li class="attention-record">
+      <div class="list-main"><strong class="record-title">${esc(title)}</strong><p class="meta">${esc(`New version reaches ${plural(change.affected.length, 'linked record')}. ${who}`)}</p></div>
+      ${status(change.status)}${button('Inspect impact', `change:${change.id}`, 'arrow-right', index === 0 ? 'primary' : '', `Inspect impact for ${title}`)}
+    </li>`;
+  }).join('');
+  const releaseRows = pendingReleases.slice(0, 4).map((item, index) => {
+    const expired = Date.parse(item.expiresAt) <= now;
+    const primary = !open.length && index === 0 ? 'primary' : '';
+    const releaseTitle = releaseSourceTitle(item);
+    return `<li class="attention-record">
+      <div class="list-main"><strong class="record-title">${esc(releaseTitle)} → ${esc(deptName(item.recipientDepartment))}</strong><p class="meta">${esc(releaseMeta(item))}</p></div>
+      ${status(expired ? 'expired' : item.status)}${link('Open sharing', 'prism', primary, `Open sharing for ${releaseTitle} to ${deptName(item.recipientDepartment)}`)}
+    </li>`;
+  }).join('');
+  const emptyAction = !canWrite()
+    ? link('Open approved packages', 'prism', 'primary')
+    : simulation ? button('Simulate policy update', 'propose', 'git-branch', 'primary')
+      : latest ? button('View change impact', `change:${latest.id}`, 'workflow', 'primary')
+        : link('Open Knowledge Library', 'library', 'primary');
+  const activityDays = [];
+  for (const event of state.events.slice(0, 6)) {
+    const key = new Date(event.at).toLocaleDateString(undefined, { dateStyle: 'long' });
+    const dayGroup = activityDays.find((entry) => entry.key === key);
+    if (dayGroup) dayGroup.events.push(event);
+    else activityDays.push({ key, events: [event] });
+  }
+  return `<div class="page overview-page">
+    <div class="overview-lead">
+      <header class="overview-head">
+        <h1>Intelligence overview</h1>
+        <p class="hero-line">What your organization knows, what changed, and what depends on it.</p>
+      </header>
+      <section class="panel overview-attention${attentionCount ? ' has-attention' : ''}" aria-labelledby="attention-title">
+        <div class="attention-head">
+          <h2 id="attention-title">Needs your attention</h2>
+          <p class="attention-status">${attentionCount ? icon('circle-alert') : icon('circle-check')}<span>${esc(attentionSentence(open.length, pendingReleases.length))}</span></p>
+        </div>
+        ${attentionCount
+          ? `<ul class="attention-list">${changeRows}${releaseRows}</ul>
+            ${open.length > 4 ? `<p class="meta">${open.length - 4} more in Memory PR.</p>` : ''}
+            ${pendingReleases.length > 4 ? `<p class="meta">${pendingReleases.length - 4} more in Privacy Control Center.</p>` : ''}`
+          : `<p class="attention-empty">No reviews are waiting.</p>
+            <div class="row-actions">${emptyAction}${state.demo && latest ? button('Reset demo', 'reset', 'history', 'danger') : ''}</div>`}
+        ${state.prism ? '<p class="attention-hint">Release requests and delivery packages live in the sharing workspace. <a href="#prism">Manage departmental sharing</a></p>' : ''}
+      </section>
+    </div>
+    <div class="overview-body">
+      ${knowledgeMapSection()}
+      <section class="section-block overview-changed">
+        <div class="section-head"><h2>What changed</h2>${link('Open Knowledge CI', 'ci', 'quiet')}</div>
+        ${newest.length ? `<ul class="list changed-list">${newest.map((change) => {
+          const title = source(change.sourceId)?.title ?? 'Unavailable record';
+          return `<li class="list-row">
+            <div class="list-main"><strong class="record-title">${esc(title)}</strong><p class="meta">${time(change.reviewedAt ?? change.at)} · ${esc(plural(change.affected?.length ?? 0, 'linked record'))}</p></div>
+            ${status(change.status)}${button('View', `change:${change.id}`, 'chevron-right', 'quiet', `View change for ${title}`)}
+          </li>`;
+        }).join('')}</ul>` : '<p class="meta">No new source versions have been proposed yet. A proposed version and the records it reaches appear here.</p>'}
+      </section>
+      <section class="section-block overview-activity">
+        <div class="section-head"><h2>Recent activity</h2>${link('View timeline', 'timeline', 'quiet')}</div>
+        ${activityDays.length ? `<div class="spine">${activityDays.map((group) => `<div class="spine-day"><h3 class="spine-date">${esc(group.key)}</h3><ol class="spine-events">${group.events.map((event) => eventRow(event)).join('')}</ol></div>`).join('')}</div>` : '<p class="meta">No activity is recorded yet. Adding a source or deciding a review starts the record.</p>'}
+      </section>
+      <section class="section-block overview-discovery">
+        <div class="section-head"><h2>What was discovered</h2>${link('Open Radar', 'radar', 'quiet')}</div>
+        ${activeDiscoveries.length ? radarCard(activeDiscoveries[0], true) : '<p class="meta">No cross-project matches yet. When a current issue shares terms with a past incident from another project, the pair appears here.</p>'}
+      </section>
+    </div>
+    ${state.demo ? `<div class="overview-bench">${evaluationCard()}</div>` : ''}
   </div>`;
 }
 
@@ -330,16 +456,34 @@ function library(decisions = false) {
   const subtitle = decisions ? 'Recorded decisions with their reasoning and links.' : 'Original evidence, its versions and what depends on it.';
   if (!items.length) {
     return `${heading(title, subtitle)}<div class="page">${canWrite()
-      ? decisions ? empty('No decision records yet', 'Add a decision with its rationale and evidence.')
-        : empty('No sources yet', 'Use Add source in the header to upload a document or paste text.')
-      : empty('No sources in this vault', 'This account can read but not add sources.')}</div>`;
+      ? decisions
+        ? empty('No decision records yet', {
+          purpose: 'Decision DNA tracks engineering and policy choices with their rationale and supporting evidence.',
+          reason: 'No decision records have been added to this vault yet.',
+          nextAction: 'Add a decision record with its rationale and dependencies.',
+          outcome: 'It becomes searchable and linked in dependency impact analysis.',
+          actionHtml: button('Add decision record', 'ingest-decision', 'plus', 'primary'),
+        })
+        : empty('No sources yet', {
+          purpose: 'Knowledge Library stores original evidence, versions, and dependency links in your vault.',
+          reason: 'No source documents have been ingested into this vault yet.',
+          nextAction: 'Add a document or paste source text to establish your first record.',
+          outcome: 'You can search it, track versions, and link dependent records.',
+          actionHtml: button('Add first source', 'ingest', 'plus', 'primary'),
+        })
+      : empty('No sources in this vault', {
+        purpose: 'Sources belonging to your department vault appear here.',
+        reason: 'This account is read-only and this vault has no sources yet.',
+        nextAction: 'Contributors in your department add sources, or visit Privacy Control Center for packages shared with you.',
+        outcome: 'Approved delivery packages appear in Privacy Control Center.',
+      })}</div>`;
   }
   const kinds = distinct(items.map((item) => item.kind));
   const projects = distinct(items.map((item) => item.project));
   const statuses = distinct(items.map((item) => rowStatus(item)));
   return `${heading(title, subtitle)}
   <div class="page">
-    <section class="panel">
+    <section class="section-block filters-bar">
       <div class="filters">
         <div class="field"><label for="filter-q">Find a source</label><input id="filter-q" type="search" data-filter="q"></div>
         ${decisions ? '' : `<div class="field"><label for="filter-kind">Filter by kind</label><select id="filter-kind" data-filter="kind"><option value="">All</option>${kinds.map((kind) => `<option value="${esc(kind)}">${esc(cap(kind))}</option>`).join('')}</select></div>`}
@@ -349,11 +493,11 @@ function library(decisions = false) {
       <p class="meta" role="status" data-count>Showing ${items.length} of ${items.length}</p>
       <div class="empty" data-none hidden><strong>No sources match these filters.</strong> <button class="button" data-action="clear-filters">Clear filters</button></div>
     </section>
-    <section class="panel"><div class="source-list">${items.map((item) => {
+    <section class="section-block"><div class="source-list">${items.map((item) => {
       const statusValue = rowStatus(item);
       const usedBy = state.sources.filter((entry) => entry.dependencies.includes(item.id)).length;
       const first = item.versions[0];
-      return `<article class="source-row" data-row data-q="${esc(item.title.toLowerCase())}" data-kind="${esc(item.kind)}" data-project="${esc(item.project ?? '')}" data-status="${esc(statusValue)}">
+      return `<article class="source-row record-card" data-row data-q="${esc(item.title.toLowerCase())}" data-kind="${esc(item.kind)}" data-project="${esc(item.project ?? '')}" data-status="${esc(statusValue)}">
         <div class="source-body">
           <h2>${esc(item.title)}</h2>
           <p class="meta">${esc(cap(item.kind))} · ${esc(item.project || 'No project')} · ${plural(item.versions.length, 'version')} · Added ${time(first?.at)} by ${esc(first?.by ?? 'Unknown')}</p>
@@ -361,7 +505,7 @@ function library(decisions = false) {
           <div class="row-actions">${status(statusValue)}${state.prism ? tag(`Private to ${deptName(state.department)}`, 'lock') : ''}</div>
           ${decisions ? `<blockquote>${esc(version(item)?.text ?? '')}</blockquote>` : ''}
         </div>
-        <div class="row-actions">${button('Versions', `versions:${item.id}`, 'history')}${canWrite() ? button('New version', `ingest:${item.id}`, 'plus', 'quiet') : ''}</div>
+        <div class="row-actions"><button class="button" data-action="versions:${esc(item.id)}">${icon('history')}Versions<span class="visually-hidden"> of ${esc(item.title)}</span></button>${canWrite() ? `<button class="button quiet" data-action="ingest:${esc(item.id)}">${icon('plus')}New version<span class="visually-hidden"> of ${esc(item.title)}</span></button>` : ''}</div>
       </article>`;
     }).join('')}</div></section>
   </div>`;
@@ -381,9 +525,64 @@ function citationItem(entry) {
   <blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, action, 'book-open', 'quiet')}</article>`;
 }
 
+function adaptionTechnical(adaption) {
+  return inspector([
+    ['Provider', adaption.provider],
+    ['Model', adaption.model],
+    ['Latency', Number.isFinite(adaption.latencyMs) ? `${adaption.latencyMs} ms` : undefined],
+    ['Input tokens', adaption.usage?.inputTokens],
+    ['Output tokens', adaption.usage?.outputTokens],
+    ['Total tokens', adaption.usage?.totalTokens],
+    ['Unavailable reason', adaption.status === 'unavailable' ? adaption.reason : undefined],
+  ]);
+}
+
+function adaptionOutcome(adaption, citations = []) {
+  const byId = new Map(citations.map((entry) => [entry.id, entry]));
+  if (adaption.status === 'generated') {
+    const statements = adaption.statements.map((statement) => `<li>${esc(statement.text)} <span class="citation-markers">${statement.citations.map((id) => {
+      const entry = byId.get(id);
+      const label = `[${id}]`;
+      if (!entry) return `<span class="citation-marker">${esc(label)}</span>`;
+      const action = entry.scope === 'released' ? `package:${entry.sourceId}`
+        : `evidence:${entry.sourceId}:${entry.versionId}:${entry.start ?? ''}:${entry.end ?? ''}`;
+      return `<button class="citation-marker" data-action="${esc(action)}" aria-label="Open evidence ${esc(id)}">${esc(label)}</button>`;
+    }).join(' ')}</span></li>`).join('');
+    return `<div class="adaption-answer"><h3>Answer from Adaption</h3>
+      <ul class="adaption-statements">${statements}</ul>
+      <p class="adaption-uncertainty"><strong>Uncertainty</strong> ${esc(adaption.uncertainty || 'The model did not state its uncertainty.')}</p>
+      ${adaptionTechnical(adaption)}</div>`;
+  }
+  if (adaption.status === 'abstained') {
+    return `<div class="adaption-answer">${notice('info', 'Adaption declined to answer', adaption.uncertainty || 'The evidence did not support a reliable answer.')}${adaptionTechnical(adaption)}</div>`;
+  }
+  const reasons = {
+    timeout: 'The model request timed out.', auth: 'The provider rejected the configured credential.',
+    rate_limit: 'The provider rate-limited the request.', provider_error: 'The provider returned an error.',
+    invalid_output: 'The provider output failed validation.',
+  };
+  return `<div class="adaption-answer">${notice('warning', 'Adaption unavailable',
+    `${reasons[adaption.reason] ?? 'No usable model response was returned.'} The passages below are extractive evidence and were not written by a model.`)}${adaptionTechnical(adaption)}</div>`;
+}
+
+function adaptionEvidence(citations = []) {
+  if (!citations.length) return '';
+  return `<h3>Supporting evidence</h3><p class="hint">Extractive passages from your authorized scope. No model wrote this text.</p><div class="citations">${citations.map(citationItem).join('')}</div>`;
+}
+
 function askAnswer() {
   const cites = response.citations ?? [];
+  if (response.adaption) return `${adaptionOutcome(response.adaption, cites)}${adaptionEvidence(cites)}`;
   if (response.mode === 'abstained') {
+    if (askedReleased) {
+      const previouslyShown = releasedQuestionsShown.has(normalizeQuestion(question));
+      const detail = previouslyShown
+        ? 'The approved package shown earlier for this question is no longer available.'
+        : (response.answer && response.answer !== 'I could not find enough evidence for this question in the selected scope.'
+          ? response.answer
+          : 'Only approved delivery facts available to your department can appear here.');
+      return `<div class="notice notice-info">${icon('circle-help')}<div><strong>No approved package currently answers this</strong><p>${esc(detail)}</p></div></div>`;
+    }
     return `<div class="notice notice-info">${icon('circle-help')}<div><strong>Not enough evidence</strong><p>${esc(response.answer ?? '')}</p></div></div>`;
   }
   if (response.answer) return `<p>${esc(response.answer)}</p>`;
@@ -405,19 +604,89 @@ function askAnswer() {
 }
 
 function askView() {
+  const askScope = !canWrite() || (response && askedReleased) ? 'released' : 'vault';
   return `${heading('Ask Nexus', 'Search recorded sources. Results are quoted evidence you can open.')}
   <div class="page">
     <section class="panel ask-panel"><form data-form="ask">
       <div class="field"><label for="question">Your question</label><textarea id="question" name="query" required maxlength="1000" placeholder="What is the current production retry limit?"></textarea></div>
-      ${state.prism ? `<div class="field"><label for="ask-scope">Search scope</label><select id="ask-scope" name="scope"><option value="vault">My departmental vault</option><option value="released">Approved delivery packages</option></select></div><p class="hint">Approved packages cover delivery facts only. Historical versions apply to your vault.</p>` : ''}
-      <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>
+      ${state.prism ? `<div class="field"><label for="ask-scope">Search scope</label><select id="ask-scope" name="scope"><option value="vault" ${askScope === 'vault' ? 'selected' : ''}>My departmental vault</option><option value="released" ${askScope === 'released' ? 'selected' : ''}>Approved delivery packages</option></select></div><p class="hint">Approved packages cover delivery facts only. Historical versions apply to your vault.</p>` : ''}
+      <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}${state.adaption ? `<label class="check"><input type="checkbox" name="adaption"> Explain with Adaption (${esc(state.adaption.model)})</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>
       <p class="meta" role="status" data-busy="Searching evidence…"></p>
     </form></section>
     ${response
       ? `<section class="panel answer"><h2>${esc(question)}</h2>${askAnswer()}
         <div class="row-actions">${askedReleased ? '' : '<p class="hint">A short follow-up question may also use this one.</p>'}<button class="button quiet" data-action="new-question">Start over</button></div></section>`
-      : empty('No search yet', 'Ask about a decision, policy or past incident.')}
+      : empty('No search yet', {
+        purpose: 'Ask Nexus retrieves exact passages from recorded sources without inventing answers.',
+        reason: 'You have not run a search in this session yet.',
+        nextAction: 'Enter a question above and choose Search evidence.',
+        outcome: 'Quoted passages appear here with links to open the full record.',
+        kind: 'general',
+      })}
   </div>`;
+}
+
+const USABLE_RELEASE_STATUSES = new Set(['active', 'confirmed valid', 'updated']);
+
+function releaseLabel(record) {
+  const title = source(record.sourceId)?.title
+    ?? prismView?.sources?.find((entry) => entry.id === record.sourceId)?.title
+    ?? record.sourceId;
+  const component = record.fields?.component ? `${record.fields.component}, ` : '';
+  return `${title} → ${deptName(record.recipientDepartment)} (${component}${record.status})`;
+}
+
+// Mirrors reconcileDisclosures() in src/prism.js for open releases of the caller's vault.
+function releaseChangesOnApproval(change, actions = null) {
+  if (!state?.prism || !Array.isArray(prismView?.outgoing)) return { willInvalidate: [], mayInvalidate: [] };
+  const openReleases = prismView.outgoing.filter((record) => record.status === 'pending' || record.status === 'approved');
+  const affectedIds = new Set((change.affected ?? []).map((hit) => hit.sourceId));
+  const willInvalidate = [];
+  const mayInvalidate = [];
+  for (const record of openReleases) {
+    const item = source(record.sourceId);
+    if (!item) {
+      willInvalidate.push(record);
+      continue;
+    }
+    if (record.sourceId === change.sourceId) {
+      const proposed = version(item, change.proposed);
+      if (!proposed || proposed.id !== record.versionId || proposed.hash !== record.versionHash) {
+        willInvalidate.push(record);
+      }
+      continue;
+    }
+    const current = version(item);
+    const currentlyUnchanged = Boolean(current) && USABLE_RELEASE_STATUSES.has(item.status)
+      && current.id === record.versionId && current.hash === record.versionHash;
+    if (!currentlyUnchanged) {
+      willInvalidate.push(record);
+      continue;
+    }
+    if (affectedIds.has(record.sourceId)) {
+      const disposition = actions?.[record.sourceId];
+      if (!disposition) {
+        mayInvalidate.push(record);
+      } else if (disposition === 'updated' || !USABLE_RELEASE_STATUSES.has(disposition)) {
+        willInvalidate.push(record);
+      }
+    }
+  }
+  return { willInvalidate, mayInvalidate };
+}
+
+function renderInvalidationNotice(willInvalidate, mayInvalidate = [], title = 'Release impact') {
+  if (!willInvalidate.length && !mayInvalidate.length) return '';
+  const parts = [];
+  if (willInvalidate.length) {
+    parts.push(`<p>Approving this Memory PR will invalidate ${plural(willInvalidate.length, 'release')} in your vault:</p>
+      <ul class="invalidation-list">${willInvalidate.map((record) => `<li>${esc(releaseLabel(record))}</li>`).join('')}</ul>`);
+  }
+  if (mayInvalidate.length) {
+    parts.push(`<p>${plural(mayInvalidate.length, 'release')} on affected records will also be invalidated unless marked Confirmed valid:</p>
+      <ul class="invalidation-list">${mayInvalidate.map((record) => `<li>${esc(releaseLabel(record))}</li>`).join('')}</ul>`);
+  }
+  return `<div class="notice notice-warning">${icon('triangle-alert')}<div><strong>${esc(title)}</strong>${parts.join('')}</div></div>`;
 }
 
 function changePanel(change, isReview) {
@@ -431,10 +700,17 @@ function changePanel(change, isReview) {
     reordered: 'The order of the passages changed. Inspect both full versions and revalidate the linked records.',
     structural: 'The document structure changed. Inspect both full versions and revalidate the linked records.',
   }[delta.kind];
-  const showDiff = (entries, itemVersion, label, glyph, cls) => {
+  const removed = delta.removed ?? [];
+  const added = delta.added ?? [];
+  // Pair sentences in order so changed words can be marked inside each pair.
+  const marked = { removed: removed.map((entry) => esc(entry.quote)), added: added.map((entry) => esc(entry.quote)) };
+  for (let index = 0; index < Math.min(removed.length, added.length); index += 1) {
+    [marked.removed[index], marked.added[index]] = markChangedWords(removed[index].quote, added[index].quote);
+  }
+  const showDiff = (entries, html, itemVersion, label, glyph, cls, ariaLabel) => {
     const first = entries[0];
     const suffix = first ? `:${first.start ?? ''}:${first.end ?? ''}` : '';
-    return `<div class="diff-side ${cls}"><h3>${icon(glyph)}${label} · v${itemVersion.number}</h3>${entries.length ? entries.map((entry) => `<blockquote>${esc(entry.quote)}</blockquote>`).join('') : '<p>No sentence additions or removals.</p>'}${button('Open full source', `evidence:${item.id}:${itemVersion.id}${suffix}`, 'book-open', 'quiet')}</div>`;
+    return `<div class="diff-side ${cls}"><h4>${icon(glyph)}${label} · v${itemVersion.number}</h4>${entries.length ? html.map((quote) => `<blockquote>${quote}</blockquote>`).join('') : '<p>No sentence additions or removals.</p>'}${button('Open full source', `evidence:${item.id}:${itemVersion.id}${suffix}`, 'book-open', 'quiet', ariaLabel)}</div>`;
   };
   const affected = change.affected ?? [];
   const incomplete = affected.some((hit) => hit.path.some((id) => !source(id)));
@@ -447,42 +723,75 @@ function changePanel(change, isReview) {
       <summary>${icon(kindIcon(target.kind))}<span class="trace-title">${esc(target.title)}</span>${tag(hops === 1 ? 'Direct link' : `${hops} links away`)}${change.status === 'rejected' ? '' : status(hit.status)}</summary>
       <div class="impact-body">
         <ol class="dependency-path" aria-label="Shortest recorded dependency path">${hit.path.map((id, hop) => {
-          const node = source(id);
-          if (!node) return '<li>Unavailable record</li>';
+          const pathNode = source(id);
+          if (!pathNode) return '<li>Unavailable record</li>';
           const pinned = hop === 0 ? change.base : affected.find((entry) => entry.sourceId === id)?.base;
-          return `<li>${hop ? icon('chevron-right') : ''}${button(node.title, `evidence:${id}:${pinned ?? node.current}`, kindIcon(node.kind), 'quiet')}</li>`;
+          return `<li>${hop ? icon('chevron-right') : ''}${button(pathNode.title, `evidence:${id}:${pinned ?? pathNode.current}`, kindIcon(pathNode.kind), 'quiet', `Open ${pathNode.title} in path for ${target.title}`)}</li>`;
         }).join('')}</ol>
         <p>${hit.path.length === 2 ? 'This record depends directly on the changed source.' : 'This record depends on a linked record downstream of the changed source.'}</p>
         ${version(target, hit.base) ? `<blockquote>${esc(version(target, hit.base).text)}</blockquote>` : ''}
-        ${button('Open affected evidence', `evidence:${target.id}:${hit.base}`, 'book-open', 'quiet')}
-        ${hit.appliedVersion ? button('Open revised version', `evidence:${target.id}:${hit.appliedVersion}`, 'book-open', 'quiet') : ''}
+        ${button('Open affected evidence', `evidence:${target.id}:${hit.base}`, 'book-open', 'quiet', `Open affected evidence for ${target.title}`)}
+        ${hit.appliedVersion ? button('Open revised version', `evidence:${target.id}:${hit.appliedVersion}`, 'book-open', 'quiet', `Open revised version for ${target.title}`) : ''}
       </div>
     </details></li>`;
   };
-  const depends = `<h3>What depends on it</h3>
-    <p class="hint">Covers dependency links people recorded, one shortest path per record. Anything that relies on this source without a recorded link is not listed.</p>
-    ${incomplete ? notice('warning', 'Analysis incomplete', 'Part of a stored path refers to a record that is no longer available.') : ''}
-    ${affected.length
-      ? `<p>${plural(affected.length, 'record')} linked: ${direct} directly, ${affected.length - direct} through another record.</p>
-        <div class="impact-root">${icon('file-text')}${esc(item.title)}</div>
-        <ol class="trace">${affected.map(node).join('')}</ol>`
-      : delta.kind === 'formatting' ? '' : '<p>No recorded links point to this source.</p>'}`;
+  const pendingReview = change.status === 'review required';
+  const reach = affected.length
+    ? `<section class="ci-step ci-reach" aria-labelledby="reach-${esc(change.id)}">
+        <h3 id="reach-${esc(change.id)}"><span class="ci-step-num" aria-hidden="true">2</span>${pendingReview ? 'Therefore these records need review' : 'Records this change reached'}</h3>
+        <p>${plural(affected.length, 'record')} linked: ${direct} directly, ${affected.length - direct} through another record.</p>
+        ${incomplete ? notice('warning', 'Analysis incomplete', 'Part of a stored path refers to a record that is no longer available.') : ''}
+        ${lineageArt(change, source)}
+        <p class="hint">Covers dependency links people recorded, one shortest path per record. Anything that relies on this source without a recorded link is not listed.</p>
+      </section>`
+    : `<section class="ci-step ci-reach"><h3><span class="ci-step-num" aria-hidden="true">2</span>What depends on it</h3>
+        ${delta.kind === 'formatting' ? '<p>A formatting change does not reach linked records.</p>' : '<p>No recorded links point to this source, so no other record needs review.</p>'}
+        <p class="hint">Anything that relies on this source without a recorded link is not listed.</p></section>`;
+  const details = affected.length
+    ? `<section class="ci-records"><h3>Each affected record</h3>
+        <div class="impact-root">${icon('file-text')}<span>From <strong>${esc(item.title)}</strong></span></div>
+        <ol class="trace">${affected.map(node).join('')}</ol></section>`
+    : '';
   const decision = change.reviewedBy
     ? `<div class="review-note">${status(change.status)}<p><strong>${esc(change.reviewedBy)}</strong> · ${time(change.reviewedAt)}</p><p>${esc(change.note)}</p></div>`
     : state.role !== 'reviewer'
       ? '<p>A workspace reviewer can resolve this request.</p>'
       : `<p>Approving makes v${after.number} current and records your decision for each affected record. Rejecting keeps v${before.number} current. Both versions are kept.</p>
         ${change.by === state.actor ? '<p>You proposed this change, so another reviewer must approve it. You can still reject it.</p>' : ''}
-        ${button('Review Memory PR', `review:${change.id}`, 'git-pull-request', 'primary')}
+        <div class="row-actions">${button('Review Memory PR', `review:${change.id}`, 'git-pull-request', 'primary')}</div>
         ${isReview ? '<p class="hint">To ask for changes, reject with a rationale. The proposer can then submit a new version.</p>' : ''}`;
-  return `<section class="panel change-detail">
-    <div class="section-head"><div><h2>${esc(item.title)}</h2><p class="meta">Proposed ${time(change.at)} by ${esc(change.by)}</p></div>${status(change.status)}</div>
-    ${isReview ? decision : ''}
-    <h3>What changed</h3>
-    <div class="diff">${showDiff(delta.removed ?? [], before, 'Previous evidence', 'history', '')}${showDiff(delta.added ?? [], after, 'Proposed evidence', 'plus', 'diff-new')}</div>
-    ${diffDescription ? `<p class="meta">${esc(diffDescription)}</p>` : ''}
-    ${depends}
-    ${isReview ? '' : decision}
+  const explained = !isReview && state.adaption && explanation?.changeId === change.id
+    ? `${adaptionOutcome(explanation.result.adaption, explanation.result.citations ?? [])}${adaptionEvidence(explanation.result.citations ?? [])}` : '';
+  const explain = !isReview && state.adaption
+    ? `<section class="explain-block"><div class="section-head"><div><h3>Impact explanation</h3><p class="hint">Adaption explains the changed passages and affected records already visible here. It cannot read outside your vault.</p></div>${button('Explain impact with Adaption', `explain-impact:${change.id}`, 'sparkles')}</div>${explained}</section>` : '';
+  const releaseImpact = pendingReview
+    ? (() => {
+      const { willInvalidate, mayInvalidate } = releaseChangesOnApproval(change);
+      return renderInvalidationNotice(willInvalidate, mayInvalidate, 'Releases affected by approval');
+    })()
+    : '';
+  const decisionStep = `<section class="ci-step ci-decide"><h3>${isReview ? '' : '<span class="ci-step-num" aria-hidden="true">3</span>'}${change.reviewedBy ? 'Decision' : 'Review'}</h3>${decision}</section>`;
+  return `<section class="change-detail">
+    <header class="version-header">
+      <div class="version-title">
+        <h2>${esc(item.title)}</h2>
+        <p class="version-line"><span class="version-from">Version ${before.number}</span><span class="version-arrow" aria-hidden="true">→</span><span class="version-to">Version ${after.number}</span><span class="visually-hidden">proposed</span></p>
+        <p class="meta">Proposed ${time(change.at)} by ${esc(change.by)} · ${esc(cap(item.kind))}${item.project ? ` · ${esc(item.project)}` : ''}</p>
+      </div>
+      ${status(change.status)}
+    </header>
+    ${releaseImpact}
+    ${isReview ? decisionStep : ''}
+    <section class="ci-step ci-what">
+      <h3><span class="ci-step-num" aria-hidden="true">1</span>This changed</h3>
+      <div class="diff">${showDiff(removed, marked.removed, before, 'Previous evidence', 'history', 'diff-old', `Open full previous source for ${item.title}`)}${showDiff(added, marked.added, after, 'Proposed evidence', 'plus', 'diff-new', `Open full proposed source for ${item.title}`)}</div>
+      ${removed.length && added.length ? '<p class="meta diff-key"><del class="word-out">Struck</del> words were removed; <ins class="word-in">underlined</ins> words were added.</p>' : ''}
+      ${diffDescription ? `<p class="meta">${esc(diffDescription)}</p>` : ''}
+    </section>
+    ${reach}
+    ${isReview ? '' : decisionStep}
+    ${details}
+    ${explain}
     ${inspector([['Change ID', change.id], ['Base version ID', change.base], ['Proposed version ID', change.proposed], ['Base SHA-256', before.hash], ['Proposed SHA-256', after.hash], ['Change type', delta.kind]])}
   </section>`;
 }
@@ -491,9 +800,24 @@ function changesView(isReview) {
   const entry = state.changes.find((change) => change.id === selectedChange) ?? state.changes[0];
   return `${heading(isReview ? 'Memory PR' : 'Knowledge CI', isReview ? 'Decide whether a proposed version becomes current.' : 'See what changed in a source and which records rely on it through recorded links.', state.demo && !pending().length ? button('Simulate policy update', 'propose', 'git-branch') : '')}
   <div class="page">${entry ? `<div class="change-layout">
-    <aside class="panel change-list" aria-label="Source changes"><h2>${isReview ? 'Review queue' : 'Source changes'}</h2>${state.changes.map((change) => `<button class="change-pick" data-action="select:${change.id}" aria-current="${entry.id === change.id}"><strong>${esc(source(change.sourceId)?.title ?? 'Unavailable record')}</strong><span class="meta">${plural(change.affected?.length ?? 0, 'affected record')}</span>${status(change.status)}</button>`).join('')}</aside>
+    <aside class="section-block change-list" aria-label="Source changes"><h2>${isReview ? 'Review queue' : 'Source changes'}</h2>${state.changes.map((change) => `<button class="change-pick" data-action="select:${change.id}" aria-current="${entry.id === change.id}"><strong>${esc(source(change.sourceId)?.title ?? 'Unavailable record')}</strong><span class="meta">${plural(change.affected?.length ?? 0, 'affected record')}</span>${status(change.status)}</button>`).join('')}</aside>
     ${changePanel(entry, isReview)}
-  </div>` : canWrite() ? empty('No source changes yet', 'Add a new version to an existing source to start a review.') : empty('No source changes', 'Proposed versions in your department appear here.')}</div>`;
+  </div>` : canWrite()
+    ? empty('No source changes yet', {
+      purpose: 'Knowledge CI and Memory PR trace how a proposed source version affects dependent records.',
+      reason: 'No new source versions have been proposed yet.',
+      nextAction: state.sources.length ? 'Open Knowledge Library and choose New version on a source.' : 'Add a source in Knowledge Library first, then propose a new version.',
+      outcome: 'Changed passages and affected dependency paths appear here for human review.',
+      actionHtml: state.demo ? button('Simulate policy update', 'propose', 'git-branch', 'primary') : link('Open Knowledge Library', 'library'),
+      kind: 'review',
+    })
+    : empty('No source changes', {
+      purpose: 'Proposed versions and impact traces in your department appear here.',
+      reason: 'No changes have been proposed in this vault yet.',
+      nextAction: 'Contributors in your department propose source updates for reviewer approval.',
+      outcome: 'Resolved and open reviews will appear in this list.',
+      kind: 'review',
+    })}</div>`;
 }
 
 function preflight() {
@@ -504,12 +828,18 @@ function preflight() {
       <div class="row-actions"><button class="button primary">${icon('shield-check')} Check proposal</button></div>
       <p class="meta" role="status" data-busy="Checking evidence…"></p>
     </form></section>
-    ${brief ? `<section class="panel"><h2>Evidence briefing</h2>
+    ${brief ? `<section class="section-block"><h2>Evidence briefing</h2>
       ${notice('info', 'Not an approval', 'This is a search of recorded evidence. Decisions stay with people.')}
       <h3>Open reviews</h3>
       ${brief.open.length ? `<div class="row-actions">${brief.open.map((item) => button(item.title, `change:${item.id}`, 'workflow')).join('')}</div>` : '<p>No open reviews matched the retrieved evidence.</p>'}
       <h3>Precedents and supporting evidence</h3>
-      ${brief.evidence.length ? `<div class="citations">${brief.evidence.map(citationItem).join('')}</div>` : empty('No matching evidence', 'Nothing in this workspace matched the proposal. That does not mean the proposal is safe.')}
+      ${brief.evidence.length ? `<div class="citations">${brief.evidence.map(citationItem).join('')}</div>` : empty('No matching evidence', {
+        purpose: 'Decision Preflight surfaces existing evidence and open reviews related to a proposed decision.',
+        reason: 'Nothing recorded in this vault matched the terms in your proposal.',
+        nextAction: 'Refine your wording or add relevant source evidence in Knowledge Library.',
+        outcome: 'That nothing matched does not mean the proposal is safe.',
+        kind: 'general',
+      })}
       <h3>Questions for reviewers</h3><p>Which cited conditions apply to this proposal? Are relevant records missing or under review?</p>
     </section>` : ''}
   </div>`;
@@ -518,8 +848,15 @@ function preflight() {
 function radarView() {
   return `${heading('ECHO Radar', 'Past incidents from another project that may relate to a current issue.')}
   <div class="page">
-    <section class="panel">${state.discoveries.length ? state.discoveries.map((item) => radarCard(item)).join('') : empty('No matches yet', 'Matches appear when an incident and an issue from different projects share enough terms.')}</section>
-    ${state.prism ? '<p class="hint">Matches against approved packages are in the sharing workspace. <a href="#prism">Open sharing</a></p>' : ''}
+    <section class="section-block">${state.discoveries.length ? state.discoveries.map((item) => radarCard(item)).join('') : empty('No matches yet', {
+      purpose: 'ECHO Radar compares current issues with historical incidents across projects in your vault.',
+      reason: 'No incident and issue from different projects share enough terms yet.',
+      nextAction: canWrite() ? 'Add incident or issue records in Knowledge Library as they occur.' : 'New discoveries appear automatically when matching records exist.',
+      outcome: 'Candidate matches are presented side by side for human judgement.',
+      actionHtml: canWrite() ? button('Add source', 'ingest', 'plus') : '',
+      kind: 'radar',
+    })}</section>
+    ${state.prism ? '<p class="hint">Matches against approved packages are in the sharing workspace. <a href="#prism">Manage departmental sharing</a></p>' : ''}
   </div>`;
 }
 
@@ -543,7 +880,7 @@ function timelineView() {
   return `${heading('Knowledge Timeline', 'Recorded activity, newest first.')}
   <div class="page">
     <p class="hint">Times show when Neural Nexus recorded each event. The data has no separate effective date.</p>
-    ${state.events.length ? `<section class="panel">
+    ${state.events.length ? `<section class="section-block filters-bar">
       <div class="filters">
         <div class="field"><label for="filter-category">Filter by activity</label><select id="filter-category" data-filter="category"><option value="">All</option>${categories.map((category) => `<option value="${esc(category)}">${esc(CATEGORY_LABELS[category] ?? cap(category))}</option>`).join('')}</select></div>
         <div class="field"><label for="filter-record">Filter by record</label><select id="filter-record" data-filter="record"><option value="">All</option>${records.map((record) => `<option value="${esc(record)}">${esc(record)}</option>`).join('')}</select></div>
@@ -552,7 +889,27 @@ function timelineView() {
       <p class="meta" role="status" data-count>Showing ${state.events.length} of ${state.events.length}</p>
       <div class="empty" data-none hidden><strong>No events match these filters.</strong> <button class="button" data-action="clear-filters">Clear filters</button></div>
     </section>
-    ${groups.map((group) => `<section class="panel day" data-group><h2>${esc(group.key)}</h2><ol class="events">${group.events.map((event) => eventRow(event, true)).join('')}</ol></section>`).join('')}` : empty('No recorded activity', 'Activity appears after sources are added or reviewed.')}
+    ${groups.map((group) => `<section class="section-block day" data-group><h2>${esc(group.key)}</h2><ol class="events spine-events">${group.events.map((event) => eventRow(event, true)).join('')}</ol></section>`).join('')}` : empty('No recorded activity', {
+      purpose: 'Knowledge Timeline records every source addition, change review, and Radar decision.',
+      reason: 'No events have been recorded in this vault yet.',
+      nextAction: canWrite() ? 'Add a source or review a proposal to start the audit trail.' : 'Recorded activity appears here as contributors update the vault.',
+      outcome: 'Events are grouped chronologically by day.',
+      kind: 'general',
+    })}
+  </div>`;
+}
+
+function prismSkeleton() {
+  return `<div class="prism-skeleton" role="status" aria-label="Loading departmental sharing">
+    <div class="skeleton-head">
+      <div class="skeleton-bar skeleton-title"></div>
+      <div class="skeleton-bar skeleton-sub"></div>
+    </div>
+    <p class="meta">Loading departmental sharing…</p>
+    <div class="skeleton-grid">
+      <div class="skeleton-block"></div>
+      <div class="skeleton-block"></div>
+    </div>
   </div>`;
 }
 
@@ -566,7 +923,7 @@ function render() {
   const views = {
     overview, library: () => library(), ask: askView, decisions: () => library(true),
     radar: radarView, ci: () => changesView(false), reviews: () => changesView(true), preflight,
-    prism: () => '<div id="prism-workspace"><p role="status">Loading departmental sharing…</p></div>',
+    prism: () => `<div id="prism-workspace">${prismSkeleton()}</div>`,
     timeline: timelineView,
   };
   const whenOpen = icon('panel-left-close').replace('class="icon"', 'class="icon when-open"');
@@ -599,11 +956,15 @@ async function loadPrism(identity = session, refresh = false) {
   if (!target) return;
   const actor = { id: state.actor, department: state.department, role: state.role };
   const read = ++prismRead;
+  if (!refresh && !target.querySelector('[data-live-release]')) {
+    target.innerHTML = prismSkeleton();
+  }
+  const requestSignal = AbortSignal.any([identity.signal, AbortSignal.timeout(15_000)]);
   try {
-    const view = await api(`prism?purpose=${deliveryPurpose}`, { identity });
+    const view = await api(`prism?purpose=${deliveryPurpose}`, { identity, signal: requestSignal });
     if (!target.isConnected || read !== prismRead) return;
     prismView = view;
-    const html = renderPrism({ actor, state: view });
+    const html = renderPrism({ actor, state: view, vault: state });
     if (!refresh || !target.querySelector('[data-live-release]')) {
       target.innerHTML = html;
     } else {
@@ -617,18 +978,27 @@ async function loadPrism(identity = session, refresh = false) {
     }
   } catch (error) {
     if (identity.signal.aborted || !target.isConnected || read !== prismRead) return;
+    const message = error.name === 'TimeoutError'
+      ? 'Departmental sharing timed out before responding. Retry to reload.'
+      : error.message;
     const live = refresh ? target.querySelectorAll('[data-live-release]') : [];
     if (live.length) {
-      for (const section of live) section.innerHTML = `<p role="alert">Releases could not be refreshed. ${esc(error.message)}</p>`;
+      for (const section of live) section.innerHTML = `<p role="alert">Releases could not be refreshed. ${esc(message)}</p>`;
       return;
     }
-    target.innerHTML = `<p role="alert">${esc(error.message)}</p><button class="button" data-action="refresh-prism">Retry</button>`;
+    target.innerHTML = `<div class="notice notice-danger" role="alert">${icon('triangle-alert')}<div><strong>Departmental sharing unavailable</strong><p>${esc(message)}</p></div></div><div class="row-actions"><button class="button primary" data-action="refresh-prism">Retry</button></div>`;
   }
 }
 
 async function refreshVisibleReleases() {
   if (!state?.prism || document.hidden) return;
   if (selectedPage() === 'prism') void loadPrism(session, true);
+  else if (selectedPage() === 'overview') {
+    const before = JSON.stringify(prismView?.outgoing ?? []);
+    void syncPrismView(session).then(() => {
+      if (selectedPage() === 'overview' && JSON.stringify(prismView?.outgoing ?? []) !== before) render();
+    });
+  }
   const current = response;
   const packageDialog = dialog.open && dialog.dataset.packageId;
   const ids = new Set((current?.citations ?? []).filter(({ scope }) => scope === 'released').map(({ sourceId }) => sourceId));
@@ -707,6 +1077,25 @@ function historyDialog(id) {
     ${inspector([['Record ID', item.id], ['Current version ID', item.current]])}`);
 }
 
+function selectedDispositions(form) {
+  return Object.fromEntries([...form.querySelectorAll('fieldset[data-hit] select')].map((select) => [select.closest('fieldset').dataset.hit, select.value]));
+}
+
+function updateReviewInvalidations(form) {
+  const slot = form.querySelector('.review-invalidations');
+  if (!slot) return;
+  const change = state.changes.find((entry) => entry.id === form.dataset.id);
+  if (!change || change.by === state.actor) {
+    slot.hidden = true;
+    slot.replaceChildren();
+    return;
+  }
+  const { willInvalidate, mayInvalidate } = releaseChangesOnApproval(change, selectedDispositions(form));
+  const markup = renderInvalidationNotice(willInvalidate, mayInvalidate, 'Releases affected by approval');
+  slot.innerHTML = markup;
+  slot.hidden = !markup;
+}
+
 function reviewDialog(id) {
   const change = state.changes.find((entry) => entry.id === id);
   const opts = ['updated', 'confirmed valid', 'superseded', 'disputed', 'no longer applicable'];
@@ -720,6 +1109,7 @@ function reviewDialog(id) {
       <label class="revision" hidden>Revised guidance<textarea name="text:${esc(item.id)}" maxlength="48000" rows="4">${esc(version(item, hit.base)?.text ?? '')}</textarea></label></fieldset>`;
     }).join('')}
     <label>Review rationale<textarea name="note" required maxlength="3000" rows="3" placeholder="Record what you verified and why."></textarea></label>
+    <div class="review-invalidations" hidden></div>
     <p class="form-error" role="alert"></p>
     <div class="row-actions review-choices">
       ${change.by === state.actor ? '' : `<button class="button primary" name="intent" value="approved">${icon('check')} Approve and apply</button>`}
@@ -727,6 +1117,7 @@ function reviewDialog(id) {
     </div>
     <div class="confirm-step" hidden>
       <p class="confirm-summary"></p>
+      <div class="confirm-invalidations" hidden></div>
       <div class="row-actions">
         <button type="button" class="button" data-confirm-back>Back</button>
         <button class="button primary" name="outcome" value="approved">Confirm approval</button>
@@ -734,6 +1125,8 @@ function reviewDialog(id) {
       </div>
     </div>
   </form>`);
+  const form = dialog.querySelector('[data-form="review"]');
+  if (form) updateReviewInvalidations(form);
 }
 
 function showReviewConfirmation(form, outcome) {
@@ -755,6 +1148,18 @@ function showReviewConfirmation(form, outcome) {
   summary.textContent = outcome === 'approved'
     ? `Approve the proposed version of ${item?.title ?? 'this source'} and apply ${change.affected.length} dispositions? This cannot be undone here.`
     : `Reject the proposed version of ${item?.title ?? 'this source'}? The current version stays.`;
+  const invalidations = step.querySelector('.confirm-invalidations');
+  if (invalidations) {
+    if (outcome === 'approved') {
+      const { willInvalidate } = releaseChangesOnApproval(change, selectedDispositions(form));
+      const markup = renderInvalidationNotice(willInvalidate, [], 'Releases invalidated by approval');
+      invalidations.innerHTML = markup;
+      invalidations.hidden = !markup;
+    } else {
+      invalidations.hidden = true;
+      invalidations.replaceChildren();
+    }
+  }
   step.hidden = false;
   form.querySelector('.review-choices').hidden = true;
   step.querySelectorAll('button[name="outcome"]').forEach((choice) => { choice.hidden = choice.value !== outcome; });
@@ -796,6 +1201,7 @@ function confirmDisclosure(action, id) {
   const css = action === 'revoke' ? 'danger' : 'primary';
   showDialog(label, `<p>${esc(title)} → ${esc(deptName(record.recipientDepartment))}</p>
     ${packageFields(record.fields)}
+    ${record.reason ? `<p>Reason for sharing: ${esc(record.reason)}</p>` : ''}
     <p>Purpose ${esc(record.purpose)} · Expires ${time(record.expiresAt)}</p>
     <p>${esc(effect)}</p>
     <p class="form-error" role="alert"></p>
@@ -821,10 +1227,30 @@ async function act(target, identity) {
   const [action, id, extra, from, to] = target.dataset.action.split(':');
   switch (action) {
     case 'reload': return load(identity);
-    case 'refresh-prism':
-      await loadPrism(identity);
-      identity.signal.throwIfAborted();
-      return document.querySelector('[data-action="refresh-prism"]')?.focus();
+    case 'refresh-prism': {
+      const prismTarget = document.querySelector('#prism-workspace');
+      if (prismTarget && !prismTarget.querySelector('[data-live-release]')) {
+        prismTarget.innerHTML = prismSkeleton();
+      }
+      try {
+        const updated = await api('state', { identity, signal: AbortSignal.any([identity.signal, AbortSignal.timeout(15_000)]) });
+        identity.signal.throwIfAborted();
+        state = updated;
+        await loadPrism(identity);
+        identity.signal.throwIfAborted();
+        return document.querySelector('[data-action="refresh-prism"]')?.focus();
+      } catch (error) {
+        if (identity.signal.aborted) return;
+        const message = error.name === 'TimeoutError'
+          ? 'Departmental sharing timed out before responding. Retry to reload.'
+          : error.message;
+        if (prismTarget && !prismTarget.querySelector('[data-live-release]')) {
+          prismTarget.innerHTML = `<div class="notice notice-danger" role="alert">${icon('triangle-alert')}<div><strong>Departmental sharing unavailable</strong><p>${esc(message)}</p></div></div><div class="row-actions"><button class="button primary" data-action="refresh-prism">Retry</button></div>`;
+          return;
+        }
+        throw error;
+      }
+    }
     case 'menu': return toggleMenu();
     case 'logout': return signOut();
     case 'signin': return signIn(id);
@@ -867,13 +1293,29 @@ async function act(target, identity) {
     }
     case 'change': selectedChange = id; return navigate('ci');
     case 'select': selectedChange = id; render(); return root.querySelector(`[data-action="select:${id}"]`)?.focus();
-    case 'review': return reviewDialog(id);
+    case 'review':
+      if (state.prism) {
+        await syncPrismView(identity);
+        identity.signal.throwIfAborted();
+      }
+      return reviewDialog(id);
     case 'close': return dialog.close();
     case 'new-question':
       response = undefined;
       question = '';
       render();
       return document.querySelector('#question')?.focus();
+    case 'explain-impact': {
+      const signal = AbortSignal.any([identity.signal, evidenceRequests.signal]);
+      const result = await api(`changes/${id}/explain`, { method: 'POST', body: {}, identity, signal });
+      signal.throwIfAborted();
+      explanation = { changeId: id, result };
+      if (selectedPage() === 'ci') {
+        render();
+        document.querySelector(`[data-action="explain-impact:${id}"]`)?.focus({ preventScroll: true });
+      }
+      return;
+    }
     case 'clear-filters':
       for (const filter of root.querySelectorAll('[data-filter]')) filter.value = '';
       applyFilters();
@@ -902,6 +1344,8 @@ async function act(target, identity) {
       await api('demo/reset', { method: 'POST', identity });
       identity.signal.throwIfAborted();
       invalidateEvidence();
+      askedReleased = false;
+      releasedQuestionsShown.clear();
       selectedChange = undefined;
       dialog.close();
       if (!await load(identity)) return;
@@ -986,13 +1430,19 @@ document.addEventListener('change', (event) => {
     if (revision) revision.hidden = select.value !== 'updated';
   }
   const form = event.target.closest('[data-form="review"]');
-  if (form) hideReviewConfirmation(form);
+  if (form) {
+    updateReviewInvalidations(form);
+    hideReviewConfirmation(form);
+  }
 });
 
 document.addEventListener('input', (event) => {
   if (event.target.closest('[data-filter]')) applyFilters();
   const form = event.target.closest('[data-form="review"]');
-  if (form) hideReviewConfirmation(form);
+  if (form) {
+    updateReviewInvalidations(form);
+    hideReviewConfirmation(form);
+  }
 });
 
 document.addEventListener('submit', async (event) => {
@@ -1012,10 +1462,12 @@ document.addEventListener('submit', async (event) => {
   form.setAttribute('aria-busy', 'true');
   try {
     if (form.dataset.prism === 'propose') {
-      const { sourceId, recipientDepartment, component, delayDays, scheduleImpact, mitigation, expiresAt } = Object.fromEntries(data);
+      const { sourceId, recipientDepartment, component, delayDays, scheduleImpact, mitigation, expiresAt, reason } = Object.fromEntries(data);
+      const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
       await changeDisclosure('prism/disclosures', {
         sourceId, recipientDepartment, purpose: deliveryPurpose, expiresAt: new Date(expiresAt).toISOString(),
         fields: { component, delayDays: Number(delayDays), scheduleImpact, mitigation },
+        ...(trimmedReason && { reason: trimmedReason }),
       }, identity);
     } else if (form.dataset.form === 'login') {
       switchIdentity(data.get('token').trim());
@@ -1025,18 +1477,22 @@ document.addEventListener('submit', async (event) => {
       const query = data.get('query').trim();
       const scope = data.get('scope');
       const result = await api('ask', {
-        method: 'POST', body: { query, followup: question, history: data.has('history'), useModel: data.has('model'), ...(scope === 'released' && { purpose: deliveryPurpose }) }, identity, signal,
+        method: 'POST', body: { query, followup: question, history: data.has('history'), useModel: data.has('model') || data.has('adaption'), ...(scope === 'released' && { purpose: deliveryPurpose }) }, identity, signal,
       });
       signal.throwIfAborted();
       response = result;
       question = query;
       askedReleased = scope === 'released';
+      if (askedReleased && selectedPage() === 'ask' && result.citations?.some((entry) => entry.scope === 'released')) {
+        releasedQuestionsShown.add(normalizeQuestion(query));
+      }
       if (selectedPage() === 'ask') {
         render();
         const nextForm = root.querySelector('[data-form="ask"]');
         nextForm.elements.history.checked = data.has('history');
         if (nextForm.elements.scope) nextForm.elements.scope.value = scope;
         if (nextForm.elements.model) nextForm.elements.model.checked = data.has('model');
+        if (nextForm.elements.adaption) nextForm.elements.adaption.checked = data.has('adaption');
         document.querySelector('#question').focus();
       }
     } else if (form.dataset.form === 'preflight') {
@@ -1110,6 +1566,12 @@ addEventListener('hashchange', () => {
   mobileOpen = false;
   render();
   document.querySelector('#main')?.focus({ preventScroll: true });
+  if (state?.prism && ['overview', 'ci', 'reviews'].includes(selectedPage())) {
+    const before = JSON.stringify(prismView?.outgoing ?? []);
+    void syncPrismView(session).then(() => {
+      if (['overview', 'ci', 'reviews'].includes(selectedPage()) && JSON.stringify(prismView?.outgoing ?? []) !== before) render();
+    });
+  }
 });
 root.innerHTML = '<main id="main" tabindex="-1" class="login"><p role="status">Loading workspace…</p></main>';
 await load();
