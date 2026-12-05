@@ -6,7 +6,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { extname, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { demo, demoChangeText, demoReviewer, feedback, findEvidence, getSource, ingest, kinds, Problem, review } from './domain.js';
+import { demo, demoChangeText, demoReviewer, feedback, findEvidence, getSource, ingest, kinds, Problem, review, versionStatus } from './domain.js';
 import { createStore } from './store.js';
 import { answer, modelConfig } from './model.js';
 
@@ -38,14 +38,14 @@ async function extract(req) {
         break;
       }
       case '.pdf': {
-        const { PDFParse } = await import('pdf-parse');
-        const parser = new PDFParse({ data: buffer });
+        const { getDocumentProxy, extractText } = await import('unpdf');
+        const document = await getDocumentProxy(new Uint8Array(buffer));
         try {
-          const info = await parser.getInfo();
-          if (info.total > 100) throw new Problem(413, 'PDFs are limited to 100 pages.');
-          text = (await parser.getText()).text;
+          if (document.numPages > 100) throw new Problem(413, 'PDFs are limited to 100 pages.');
+          const result = await extractText(document);
+          text = result.text.join('\n\n');
         } finally {
-          await parser.destroy();
+          await document.loadingTask.destroy();
         }
         break;
       }
@@ -66,6 +66,7 @@ export function createApp(env = process.env, store = createStore(env.DATABASE_UR
   const secure = env.NODE_ENV === 'production';
   if (env.TRUST_PROXY === '1') app.set('trust proxy', 1);
   if (secure && isDemo && env.DATABASE_URL) throw new Error('Use a separate store for public synthetic demos.');
+  if (secure && isDemo && !env.DEMO_SESSION_SECRET) throw new Error('Set DEMO_SESSION_SECRET for a public demo.');
   const key = env.DEMO_SESSION_SECRET || randomBytes(32).toString('hex');
   const configured = JSON.parse(env.NEXUS_ACCOUNTS || '[]');
   if (!isDemo && (!env.DATABASE_URL || !configured.length || configured.some((actor) =>
@@ -95,7 +96,9 @@ export function createApp(env = process.env, store = createStore(env.DATABASE_UR
       res.status(503).json({ status: 'unavailable' });
     }
   });
-  app.use('/api', rateLimit({ windowMs: 60_000, limit: 150, standardHeaders: 'draft-8', legacyHeaders: false }));
+  if (env.CLOUD_DEMO !== 'true') {
+    app.use('/api', rateLimit({ windowMs: 60_000, limit: 150, standardHeaders: 'draft-8', legacyHeaders: false }));
+  }
   app.use('/api', express.json({ limit: '72kb' }), (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (!['GET', 'HEAD'].includes(req.method) && req.get('X-Nexus-Request') !== '1') return next(new Problem(403, 'Use the application to submit this request.'));
@@ -115,6 +118,11 @@ export function createApp(env = process.env, store = createStore(env.DATABASE_UR
     return next();
   });
 
+  const workspaceLimit = (limit) => rateLimit({
+    windowMs: 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false,
+    keyGenerator: (req) => req.actor.workspace,
+  });
+  if (env.CLOUD_DEMO === 'true') app.use('/api', workspaceLimit(150));
   const withState = (req, fn, write = false) => store.run(req.actor.workspace, fn, { write, seed: req.seed });
   app.get('/api/state', async (req, res) => {
     const state = await withState(req, (workspace) => workspace, isDemo);
@@ -150,12 +158,12 @@ export function createApp(env = process.env, store = createStore(env.DATABASE_UR
     const result = await withState(req, (state) => {
       const source = getSource(state, req.params.id);
       const version = source?.versions.find(({ id }) => id === req.params.version);
-      return version && { title: source.title, version };
+      return version && { title: source.title, version, status: versionStatus(state, source, version) };
     });
     if (!result) throw new Problem(404, 'Source version does not exist.');
     res.json(result);
   });
-  app.post('/api/ask', rateLimit({ windowMs: 60_000, limit: 20 }), async (req, res) => {
+  app.post('/api/ask', workspaceLimit(20), async (req, res) => {
     const { query, followup = '', history = false, useModel = false } = req.body ?? {};
     if (typeof query !== 'string' || !query.trim() || query.length > 1000 || typeof followup !== 'string' || followup.length > 1000) {
       throw new Problem(400, 'Enter a question of up to 1,000 characters.');
@@ -167,7 +175,7 @@ export function createApp(env = process.env, store = createStore(env.DATABASE_UR
     const proposed = req.body?.proposed;
     if (typeof proposed !== 'string' || !proposed.trim() || proposed.length > 1000) throw new Problem(400, 'Enter a proposal of up to 1,000 characters.');
     const brief = await withState(req, (state) => {
-      const evidence = findEvidence(state, proposed, { history: true });
+      const evidence = findEvidence(state, proposed, { history: true, includeRejected: false });
       const related = new Set(evidence.map((item) => item.sourceId));
       const open = state.changes.filter((change) => change.status === 'review required' &&
         (related.has(change.sourceId) || change.affected.some((hit) => related.has(hit.sourceId))));

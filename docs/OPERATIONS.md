@@ -4,7 +4,7 @@
 
 - Neon organization `org-young-mode-35451414`, project `empty-bread-97263465`, branch `production`, Ohio `aws-us-east-2`.
 - `nexusapp` hosts the synthetic dashboard. `knowledgeci` serves an isolated synthetic impact preview.
-- The branch has PostgreSQL, managed Auth, Realtime, AI Gateway credentials and a private `uploads` bucket. The app connects to PostgreSQL. Auth users, Realtime subscriptions and original object upload storage are further integration work. Neon CLI reported that model access requires purchasing AI Gateway credits.
+- The branch has PostgreSQL, managed Auth, Realtime, AI Gateway credentials and a private `uploads` bucket. The app connects to PostgreSQL. A synthetic object was uploaded, downloaded byte-for-byte and removed. A Realtime subscription received a test table snapshot and a subsequent insert. Managed Auth status was confirmed. Dashboard sign-in, subscriptions and original-file archiving are separate integration work. Neon CLI reported that model access requires purchasing AI Gateway credits.
 - The separate `neural_nexus` database uses `neural_nexus.workspaces`; its migration and application-role read/write/RLS smoke check were run against the live branch.
 - Railway declined creation because the account's trial expired. The live app was deployed entirely with Neon Functions.
 
@@ -20,7 +20,7 @@ neon deploy --env .env.deploy --no-env-pull
 DEMO_BASE_URL=https://br-autumn-thunder-bdpl1n7y-nexusapp.compute.c-8.us-east-2.aws.neon.tech/ npm run test:browser
 ```
 
-Cloud dashboard state is session-scoped and in memory, with at most 40 recently used workspaces per process. Cold starts, rolling deployments and eviction can reset a demo. The function uses a signed, secure cookie. To operate a durable private workspace, host the Node app with persistent PostgreSQL and the account settings below. The demo or its public preview endpoint never reads the private database.
+Cloud dashboard state is session-scoped and in memory, with at most 40 recently used workspaces per process. Cold starts, rolling deployments and eviction can reset a demo. The function uses a signed, secure cookie and per-workspace request limits. Across isolates, the process-local demo state and rate counters are separate. To operate a durable private workspace, host the Node app with persistent PostgreSQL and the account settings below. The demo or its public preview endpoint never reads the private database.
 
 ## Private mode
 

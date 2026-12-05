@@ -39,3 +39,21 @@ test('navigates the Radar on a narrow viewport', async ({ page }) => {
   await expect(page.getByText('Discovery feedback recorded.')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
+
+test('uploads and reads a PDF source through the Library', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add source' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Title').fill('Official TRIVORA brief');
+  await dialog.getByLabel('Source type').selectOption('report');
+  await dialog.getByLabel('Upload a document').setInputFiles('PROJECT ECHO.pdf');
+  const uploadedResponse = page.waitForResponse((response) => response.url().endsWith('/api/ingest') && response.request().method() === 'POST', { timeout: 20_000 });
+  await dialog.getByRole('button', { name: 'Ingest source' }).click();
+  const result = await uploadedResponse;
+  expect(result.status(), await result.text()).toBe(200);
+  const uploaded = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Official TRIVORA brief' }) });
+  await expect(uploaded).toBeVisible({ timeout: 10_000 });
+  await uploaded.getByRole('button', { name: 'Versions' }).click();
+  await dialog.getByRole('button', { name: 'Read' }).click();
+  await expect(dialog).toContainText('TRIVORA 2026');
+});

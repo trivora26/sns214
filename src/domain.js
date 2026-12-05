@@ -17,7 +17,20 @@ export const dispositions = ['confirmed valid', 'updated', 'superseded', 'disput
 export const empty = () => ({ sources: [], changes: [], discoveries: [], events: [] });
 export const getSource = (state, id) => state.sources.find((source) => source.id === id);
 export const activeVersion = (source) => source.versions.find((version) => version.id === source.current);
-const audit = (state, actor, action, data) => state.events.unshift({ id: randomUUID(), at: now(), actor: actor.id, action, ...data });
+
+export function versionStatus(state, source, entry) {
+  if (entry.id === source.current) {
+    return ['superseded', 'disputed', 'no longer applicable'].includes(source.status) ? source.status : 'current';
+  }
+  const proposed = state.changes.find((change) => change.proposed === entry.id);
+  if (proposed?.status === 'review required') return 'proposed';
+  if (proposed?.status === 'rejected') return 'rejected';
+  return 'historical';
+}
+function audit(state, actor, action, data) {
+  requireValue(state.events.length < 5000, 409, 'This workspace reached its audit capacity.');
+  state.events.unshift({ id: randomUUID(), at: now(), actor: actor.id, action, ...data });
+}
 
 function field(value, max, label, required = true) {
   requireValue(typeof value === 'string' && value.length <= max && (!required || value.trim()), 400, `Enter a valid ${label} (up to ${max} characters).`);
@@ -211,12 +224,14 @@ export function feedback(state, actor, id, value) {
   const discovery = state.discoveries.find((entry) => entry.id === id);
   requireValue(discovery, 404, 'Discovery does not exist.');
   requireValue(['useful', 'dismissed'].includes(value), 400, 'Select a feedback option.');
+  if (discovery.feedback === value) return discovery;
+  requireValue(!discovery.feedback, 409, 'Feedback for this discovery is already recorded.');
   discovery.feedback = value;
   audit(state, actor, 'Radar feedback', { discoveryId: id, value });
   return discovery;
 }
 
-export function findEvidence(state, query, { followup = '', history = false, baseline = false, limit = 6 } = {}) {
+export function findEvidence(state, query, { followup = '', history = false, baseline = false, limit = 6, includeRejected = true } = {}) {
   const queryWords = words(query, !baseline);
   const contextWords = words(followup, !baseline);
   const candidates = [];
@@ -225,6 +240,7 @@ export function findEvidence(state, query, { followup = '', history = false, bas
     const hidden = ['superseded', 'disputed', 'no longer applicable'].includes(source.status);
     const versions = history ? source.versions : source.versions.filter((entry) => entry.id === source.current && !hidden);
     for (const entry of versions) {
+      if (!includeRejected && versionStatus(state, source, entry) === 'rejected') continue;
       for (const passage of passages(entry)) {
         const body = words(passage.quote, !baseline);
         const title = words(source.title, !baseline);
@@ -244,8 +260,9 @@ export function findEvidence(state, query, { followup = '', history = false, bas
     const score = baseline ? overlap.length : overlap.reduce((sum, word) => sum + weight(word) * (body.has(word) ? 1 : 0.6) * (title.has(word) ? 1.2 : 1), 0)
       + context.reduce((sum, word) => sum + weight(word) * 0.35, 0);
     const underReview = state.changes.some((change) => change.status === 'review required' && (change.sourceId === source.id || change.affected.some((hit) => hit.sourceId === source.id)));
+    const lifecycle = versionStatus(state, source, entry);
     return [{ sourceId: source.id, title: source.title, kind: source.kind, number: entry.number, versionId: entry.id,
-      current: entry.id === source.current && !['superseded', 'disputed', 'no longer applicable'].includes(source.status),
+      current: lifecycle === 'current', versionStatus: lifecycle,
       underReview, score, ...passage }];
   }).sort((a, b) => b.score - a.score);
   return ranked.slice(0, limit).map((entry, index) => ({ ...entry, id: index + 1 }));

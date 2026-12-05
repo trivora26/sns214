@@ -166,7 +166,7 @@ function askView() {
   <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>
   </form></section>
   ${response ? `<section class="panel section answer"><div class="section-head"><div><h2>${esc(question)}</h2><p>${esc(response.mode === 'model-selected' ? `Selected by ${response.model}` : response.mode === 'extractive' ? 'Matched source excerpts' : 'Insufficient evidence')}. You can ask a follow-up above.</p></div></div>
-    ${response.answer ? `<p>${esc(response.answer)}</p>` : response.citations.map((entry) => `<article class="citation"><div class="citation-top">${pill(`[${entry.id}] v${entry.number}`, 'violet')}${entry.underReview ? status('review required') : ''}${!entry.current ? pill('Historical') : ''}</div><blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, `evidence:${entry.sourceId}:${entry.versionId}`, 'book-open', 'quiet')}</article>`).join('')}
+    ${response.answer ? `<p>${esc(response.answer)}</p>` : response.citations.map((entry) => `<article class="citation"><div class="citation-top">${pill(`[${entry.id}] v${entry.number}`, 'violet')}${entry.underReview ? status('review required') : ''}${!entry.current ? pill(entry.versionStatus) : ''}</div><blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, `evidence:${entry.sourceId}:${entry.versionId}`, 'book-open', 'quiet')}</article>`).join('')}
   </section>` : ''}`;
 }
 
@@ -203,7 +203,7 @@ function preflight() {
     ${brief ? `<section class="panel section answer"><h2>Evidence briefing</h2>
       ${brief.open.length ? `<h3 class="subheading">Open reviews</h3><div class="row-actions">${brief.open.map((item) => button(item.title, `change:${item.id}`, 'workflow')).join('')}</div>` : '<p>No open reviews matched the retrieved evidence.</p>'}
       <h3 class="subheading">Precedents and supporting evidence</h3>
-      ${brief.evidence.length ? brief.evidence.map((entry) => `<article class="citation">${entry.current ? pill('Current record', 'green') : pill('Historical')}${entry.underReview ? status('review required') : ''}
+      ${brief.evidence.length ? brief.evidence.map((entry) => `<article class="citation">${entry.current ? pill('Current record', 'green') : pill(entry.versionStatus)}${entry.underReview ? status('review required') : ''}
         <blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, `evidence:${entry.sourceId}:${entry.versionId}`, 'book-open', 'quiet')}</article>`).join('') : empty('The proposal has no matching evidence in this workspace.')}
       <h3 class="subheading">Questions for reviewers</h3><p>Which cited conditions apply to this proposal? Are relevant records missing or under review?</p>
     </section>` : ''}`;
@@ -285,8 +285,8 @@ async function act(target) {
     case 'ingest-decision': return ingestDialog(undefined, true);
     case 'versions': return historyDialog(id);
     case 'evidence': {
-      const { title, version: record } = await api(`sources/${id}/versions/${extra}`);
-      return showDialog(title, `<div class="row-actions">${pill(`Version ${record.number}`, 'violet')}${button('All versions', `versions:${id}`, 'history', 'quiet')}</div>
+      const { title, version: record, status: lifecycle } = await api(`sources/${id}/versions/${extra}`);
+      return showDialog(title, `<div class="row-actions">${pill(`Version ${record.number}`, 'violet')}${status(lifecycle)}${button('All versions', `versions:${id}`, 'history', 'quiet')}</div>
       <p>${esc(record.origin)} · Added by ${esc(record.by)} · ${esc(date(record.at))}</p><pre class="evidence-text">${esc(record.text)}</pre><p class="hash">SHA-256 ${esc(record.hash)}</p>`);
     }
     case 'change': selectedChange = id; return navigate('ci');

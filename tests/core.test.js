@@ -68,6 +68,8 @@ test('retry policy 5 → 2 preserves evidence and requires an atomic human revie
   assert.match(change.delta.added[0].quote, /two/);
   const repeated = await client('/api/demo/propose', {});
   assert.equal(repeated.data.change.id, change.id);
+  const pendingEvidence = await client(`/api/sources/${policy.id}/versions/${change.proposed}`);
+  assert.equal(pendingEvidence.data.status, 'proposed');
   const question = { query: 'What is the current production retry limit?' };
   const before = await client('/api/ask', question);
   assert.match(before.data.citations[0].quote, /five/);
@@ -115,6 +117,10 @@ test('stale impact blocks approval and rejection preserves current guidance', as
   const state = await requestState(client);
   assert.equal(find(state, 'Production retry policy').current, policy.current);
   assert.equal(state.data.changes[0].status, 'rejected');
+  const rejected = await client(`/api/sources/${policy.id}/versions/${change.proposed}`);
+  assert.equal(rejected.data.status, 'rejected');
+  const preflight = await client('/api/preflight', { proposed: 'Production retry limit' });
+  assert.ok(preflight.data.evidence.every((entry) => entry.versionStatus !== 'rejected'));
 });
 
 test('Radar surfaces the Alpha incident from the Beta issue and records feedback', async (t) => {
@@ -126,6 +132,8 @@ test('Radar surfaces the Alpha incident from the Beta issue and records feedback
   assert.equal(state.sources.find((source) => source.id === discovery.issue).project, 'Beta');
   assert.match(discovery.solution.quote, /single-flight/);
   assert.equal((await client(`/api/discoveries/${discovery.id}/feedback`, { value: 'useful' })).data.feedback, 'useful');
+  await client(`/api/discoveries/${discovery.id}/feedback`, { value: 'useful' });
+  assert.equal((await requestState(client)).data.events.filter((entry) => entry.action === 'Radar feedback').length, 1);
   assert.equal((await client('/api/ask', { query: 'Who owns payroll reconciliation for the Singapore office?' })).data.mode, 'abstained');
 });
 
