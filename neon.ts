@@ -1,5 +1,12 @@
 import { defineConfig } from "@neon/config/v1";
 
+// Both Functions serve the same demo API, so they share these secrets.
+// DEMO_DATABASE_URL must be the neural_nexus_demo_app login, never an owner DSN.
+const demoEnv = {
+  NEXUS_CLOUD_SESSION_SECRET: { value: process.env.NEXUS_CLOUD_SESSION_SECRET, required: true },
+  DEMO_DATABASE_URL: { value: process.env.DEMO_DATABASE_URL, required: true },
+};
+
 export default defineConfig({
   // Declare your Neon services here
   preview: {
@@ -11,11 +18,9 @@ export default defineConfig({
     nexusapp: {
       name: "Neural Nexus Dashboard",
       source: "./cloud/dashboard.ts",
-      env: {
-        NEXUS_CLOUD_SESSION_SECRET: { value: process.env.NEXUS_CLOUD_SESSION_SECRET, required: true },
-      },
+      env: demoEnv,
     },
-    knowledgeci: { name: "Neural Nexus Knowledge CI", source: "./cloud/knowledge-ci.ts" },
+    knowledgeci: { name: "Neural Nexus Knowledge CI", source: "./cloud/knowledge-ci.ts", env: demoEnv },
   },
   buckets: {
     // "private" is the default; use "public_read" for anonymous reads

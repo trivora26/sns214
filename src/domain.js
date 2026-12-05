@@ -34,6 +34,8 @@ function audit(state, actor, action, data) {
 
 function field(value, max, label, required = true) {
   requireValue(typeof value === 'string' && value.length <= max && (!required || value.trim()), 400, `Enter a valid ${label} (up to ${max} characters).`);
+  // PostgreSQL jsonb cannot store NUL or unpaired surrogates.
+  requireValue(value.isWellFormed() && !value.includes('\0'), 400, `The ${label} contains unsupported characters.`);
   return value.trim();
 }
 
@@ -44,8 +46,10 @@ function version(text, source, actor, origin) {
 export function passages(version) {
   return [...version.text.matchAll(/[^\r\n.!?]+(?:[.!?]+|(?=[\r\n]|$))/g)].flatMap((entry) => {
     const result = [];
-    for (let cursor = 0; cursor < entry[0].length; cursor += 560) {
-      const raw = entry[0].slice(cursor, cursor + 560);
+    for (let cursor = 0, end = 0; cursor < entry[0].length; cursor = end) {
+      end = cursor + 560;
+      if (/[\uD800-\uDBFF]/.test(entry[0].charAt(end - 1))) end += 1; // keep surrogate pairs whole
+      const raw = entry[0].slice(cursor, end);
       if (!raw.trim()) continue;
       const start = entry.index + cursor + raw.length - raw.trimStart().length;
       result.push({ start, end: start + raw.trim().length, quote: raw.trim() });
@@ -54,33 +58,88 @@ export function passages(version) {
   });
 }
 
-function diff(before, after) {
-  const old = passages(before);
-  const next = passages(after);
-  const oldKeys = new Set(old.map((entry) => entry.quote.replace(/\s+/g, ' ')));
-  const newKeys = new Set(next.map((entry) => entry.quote.replace(/\s+/g, ' ')));
-  return {
-    removed: old.filter((entry) => !newKeys.has(entry.quote.replace(/\s+/g, ' '))),
-    added: next.filter((entry) => !oldKeys.has(entry.quote.replace(/\s+/g, ' '))),
-  };
+const collapse = (text) => text.replace(/\s+/g, ' ').trim();
+// Lines that carry structure of their own: indentation, headings, list and table
+// markers, quotes, fences and "label:" fields. Other lines are soft wraps.
+const structuralLine = /^(\s|#{1,6}\s|[-*+•]\s|\d{1,3}[.)]\s|[a-zA-Z][.)]\s|>|\||```|~~~|[^:\n]{1,40}:(\s|$))/;
+
+// Canonical form that ignores only soft wrapping and repeated spacing.
+function layout(text) {
+  const units = [];
+  let open = false;
+  let fenced = false;
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      units.push(line.trimEnd());
+      open = false;
+    } else if (fenced) {
+      units.push(line);
+    } else if (!line.trim()) {
+      if (units.at(-1) !== '') units.push('');
+      open = false;
+    } else {
+      if (open && !structuralLine.test(line)) units[units.length - 1] += ` ${collapse(line)}`;
+      else units.push(line.match(/^[ \t]*/)[0] + collapse(line));
+      open = !/^\s*(#{1,6}\s|\||([-=*_])\2{2,}\s*$)/.test(line);
+    }
+  }
+  return JSON.stringify(units);
 }
 
+// Entries of one passage list left over after matching duplicates one for one.
+function unmatched(entries, others) {
+  const counts = new Map();
+  for (const { quote } of others) counts.set(collapse(quote), (counts.get(collapse(quote)) ?? 0) + 1);
+  return entries.filter(({ quote }) => {
+    const left = counts.get(collapse(quote)) ?? 0;
+    if (left) counts.set(collapse(quote), left - 1);
+    return !left;
+  });
+}
+
+// kind: 'formatting' (not material), 'content', 'reordered' or 'structural'.
+export function diff(before, after) {
+  if (layout(before.text) === layout(after.text)) return { kind: 'formatting', removed: [], added: [] };
+  const old = passages(before);
+  const next = passages(after);
+  const removed = unmatched(old, next);
+  const added = unmatched(next, old);
+  const order = (entries) => JSON.stringify(entries.map(({ quote }) => collapse(quote)));
+  const kind = removed.length || added.length ? 'content' : order(old) === order(next) ? 'structural' : 'reordered';
+  return { kind, removed, added };
+}
+
+// Breadth-first over the whole workspace graph: each record is visited once, so
+// cycles terminate and every path is a shortest one. An inconsistent graph blocks
+// the operation instead of returning a partial answer.
 export function impact(state, root) {
+  const complete = (condition) => requireValue(condition, 409, 'Dependency impact could not be computed completely, so this change is blocked.');
+  const ids = new Set(state.sources.map((source) => source.id));
+  complete(ids.size === state.sources.length && ids.has(root));
+  const dependents = new Map();
+  for (const source of state.sources) {
+    complete(Array.isArray(source.dependencies));
+    for (const dependency of new Set(source.dependencies)) {
+      complete(ids.has(dependency));
+      if (!dependents.has(dependency)) dependents.set(dependency, []);
+      dependents.get(dependency).push(source);
+    }
+  }
   const queue = [[root]];
   const seen = new Set([root]);
   const affected = [];
   for (const path of queue) {
-    if (path.length > 8) continue;
-    for (const source of state.sources) {
-      if (!seen.has(source.id) && activeVersion(source) && source.dependencies.includes(path.at(-1))) {
-        seen.add(source.id);
-        const next = [...path, source.id];
-        affected.push({
-          sourceId: source.id, base: source.current, baseStatus: source.status, path: next,
-          priority: next.length === 2 ? 'direct' : 'transitive', status: 'review required',
-        });
-        queue.push(next);
-      }
+    for (const source of dependents.get(path.at(-1)) ?? []) {
+      if (seen.has(source.id)) continue;
+      complete(activeVersion(source));
+      seen.add(source.id);
+      const next = [...path, source.id];
+      affected.push({
+        sourceId: source.id, base: source.current, baseStatus: source.status, path: next,
+        priority: next.length === 2 ? 'direct' : 'transitive', status: 'review required',
+      });
+      queue.push(next);
     }
   }
   return affected;
@@ -136,7 +195,7 @@ export function ingest(state, actor, input) {
     const after = version(content, source, actor, origin);
     const delta = diff(before, after);
     const change = { id: randomUUID(), sourceId: source.id, base: before.id, proposed: after.id, delta,
-      affected: delta.added.length || delta.removed.length ? impact(state, source.id) : [], status: 'review required', at: now(), by: actor.id };
+      affected: delta.kind === 'formatting' ? [] : impact(state, source.id), status: 'review required', at: now(), by: actor.id };
     source.versions.push(after);
     state.changes.unshift(change);
     audit(state, actor, 'Source version proposed', { sourceId: source.id, changeId: change.id, before: before.hash, after: after.hash });
@@ -163,20 +222,28 @@ export function ingest(state, actor, input) {
   return { source };
 }
 
+// Call only while holding the workspace write lock: role, base, impact and
+// timestamps are all evaluated against the locked state.
 export function review(state, actor, id, input) {
-  requireValue(actor.role === 'reviewer', 403, 'A human reviewer must decide this Memory PR.');
+  requireValue(actor?.id && actor.role === 'reviewer', 403, 'A human reviewer must decide this Memory PR.');
   const change = state.changes.find((entry) => entry.id === id);
   requireValue(change, 404, 'Memory PR does not exist.');
   const outcome = input.outcome;
   requireValue(['approved', 'rejected'].includes(outcome), 400, 'Select approve or reject.');
   if (change.status === outcome && change.reviewedBy === actor.id) return change;
   requireValue(change.status === 'review required', 409, 'This Memory PR is already closed.');
-  const note = field(input.note, 3000, 'review note');
   const root = getSource(state, change.sourceId);
-  const proposed = root.versions.find((entry) => entry.id === change.proposed);
+  const base = root?.versions.find((entry) => entry.id === change.base);
+  const proposed = root?.versions.find((entry) => entry.id === change.proposed);
+  requireValue(base && proposed && Number.isFinite(Date.parse(change.at)), 409, 'This Memory PR is incomplete and cannot be decided.');
+  requireValue(outcome !== 'approved' || (change.by !== actor.id && proposed.by !== actor.id), 403,
+    'You proposed this change. A different reviewer must approve it.');
+  const note = field(input.note, 3000, 'review note');
   if (outcome === 'approved') {
     requireValue(root.current === change.base, 409, 'The source has changed since this review was opened.');
-    const currentImpact = change.delta.added.length || change.delta.removed.length ? impact(state, root.id) : [];
+    // Records written before delta.kind existed stay material if they listed a delta.
+    const material = diff(base, proposed).kind !== 'formatting' || (!change.delta.kind && change.delta.added.length + change.delta.removed.length > 0);
+    const currentImpact = material ? impact(state, root.id) : [];
     const unchanged = currentImpact.length === change.affected.length && currentImpact.every((hit, index) => {
       const original = change.affected[index];
       return hit.sourceId === original.sourceId && hit.base === original.base && hit.baseStatus === original.baseStatus && hit.path.join('/') === original.path.join('/');
@@ -215,8 +282,9 @@ export function review(state, actor, id, input) {
   change.status = outcome;
   change.note = note;
   change.reviewedBy = actor.id;
-  change.reviewedAt = now();
-  audit(state, actor, `Memory PR ${outcome}`, { sourceId: root.id, changeId: id, before: root.versions.find((entry) => entry.id === change.base).hash, after: proposed.hash });
+  // Clocks differ between instances; a decision never predates its proposal.
+  change.reviewedAt = new Date(Math.max(Date.now(), Date.parse(change.at))).toISOString();
+  audit(state, actor, `Memory PR ${outcome}`, { sourceId: root.id, changeId: id, before: base.hash, after: proposed.hash });
   return change;
 }
 
@@ -269,6 +337,7 @@ export function findEvidence(state, query, { followup = '', history = false, bas
 }
 
 export const demoReviewer = { id: 'Demo reviewer', role: 'reviewer' };
+export const demoContributor = { id: 'Demo contributor', role: 'contributor' };
 export const demoChangeText = 'Production retry limit is now two. This limit applies to failed deployment requests.';
 export function demo() {
   const state = empty();

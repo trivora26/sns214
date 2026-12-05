@@ -6,14 +6,16 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { extname, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { demo, demoChangeText, demoReviewer, feedback, findEvidence, getSource, ingest, kinds, Problem, review, versionStatus } from './domain.js';
-import { createStore } from './store.js';
+import { demo, demoChangeText, demoContributor, demoReviewer, feedback, findEvidence, getSource, ingest, kinds, Problem, review, versionStatus } from './domain.js';
+import { defaultStore } from './store.js';
 import { answer, modelConfig } from './model.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5_000_000, files: 1, fields: 12, fieldSize: 60_000 } });
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const equal = (left, right) => timingSafeEqual(Buffer.from(digest(left), 'hex'), Buffer.from(digest(right), 'hex'));
+export const demoSessionSeconds = 86_400;
+const sessionPattern = /^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.([1-9]\d{9})\.([A-Za-z0-9_-]{43})$/;
 
 async function extract(req) {
   let metadata;
@@ -57,16 +59,23 @@ async function extract(req) {
     throw new Problem(422, 'The file could not be read. Check the format or paste its text.');
   }
   if (!text?.trim()) throw new Problem(422, 'No selectable text was extracted. Use a text-based document or paste OCR output.');
-  return { ...metadata, text, origin: originalname.slice(0, 180) };
+  // Extractors can emit characters that durable storage rejects.
+  return { ...metadata, text: text.replaceAll('\0', '').toWellFormed(), origin: originalname.slice(0, 180).toWellFormed() };
 }
 
-export function createApp(env = process.env, store = createStore(env.DATABASE_URL)) {
+export function createApp(env = process.env, store = defaultStore(env)) {
   const app = express();
   const isDemo = env.DEMO_MODE !== 'false';
-  const secure = env.NODE_ENV === 'production';
+  const cloud = env.CLOUD_DEMO === 'true';
+  const secure = env.NODE_ENV === 'production' || cloud;
   if (env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+  if (cloud && !isDemo) throw new Error('The hosted deployment serves only the synthetic demo.');
   if (secure && isDemo && env.DATABASE_URL) throw new Error('Use a separate store for public synthetic demos.');
   if (secure && isDemo && !env.DEMO_SESSION_SECRET) throw new Error('Set DEMO_SESSION_SECRET for a public demo.');
+  // Every instance sharing a demo database must verify the same cookies.
+  if (isDemo && (cloud || env.DEMO_DATABASE_URL) && !(env.DEMO_SESSION_SECRET?.length >= 32)) {
+    throw new Error('A durable demo requires a DEMO_SESSION_SECRET of at least 32 characters.');
+  }
   const key = env.DEMO_SESSION_SECRET || randomBytes(32).toString('hex');
   const configured = JSON.parse(env.NEXUS_ACCOUNTS || '[]');
   if (!isDemo && (!env.DATABASE_URL || !configured.length || configured.some((actor) =>
@@ -75,14 +84,23 @@ export function createApp(env = process.env, store = createStore(env.DATABASE_UR
   }
   const model = modelConfig(env);
   const sign = (value) => createHmac('sha256', key).update(value).digest('base64url');
-  const starter = new Map();
-  const seeded = (id) => {
-    if (!starter.has(id)) {
-      if (starter.size >= 40) starter.delete(starter.keys().next().value);
-      starter.set(id, demo());
+  const cookieName = secure ? '__Host-nexus_demo' : 'nexus_demo';
+  const cookieOptions = { httpOnly: true, sameSite: 'strict', secure, path: '/' };
+
+  // uuid.expiryEpochSeconds.hmac with a fixed lifetime that is never extended.
+  function demoSession(req, res) {
+    const prefix = `${cookieName}=`;
+    const value = req.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length);
+    const [, id, expiry, signature] = value?.match(sessionPattern) ?? [];
+    const now = Math.floor(Date.now() / 1000);
+    if (id && equal(signature, sign(`${id}.${expiry}`)) && Number(expiry) > now && Number(expiry) <= now + demoSessionSeconds + 300) {
+      return { id, expiresAt: Number(expiry) };
     }
-    return starter.get(id);
-  };
+    const session = { id: randomUUID(), expiresAt: now + demoSessionSeconds };
+    const token = `${session.id}.${session.expiresAt}`;
+    res.cookie(cookieName, `${token}.${sign(token)}`, { ...cookieOptions, maxAge: demoSessionSeconds * 1000 });
+    return session;
+  }
 
   app.disable('x-powered-by');
   app.use(helmet({ contentSecurityPolicy: { directives: {
@@ -103,13 +121,9 @@ export function createApp(env = process.env, store = createStore(env.DATABASE_UR
     res.set('Cache-Control', 'no-store');
     if (!['GET', 'HEAD'].includes(req.method) && req.get('X-Nexus-Request') !== '1') return next(new Problem(403, 'Use the application to submit this request.'));
     if (isDemo) {
-      const value = req.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith('nexus_demo='))?.slice(11);
-      const [id, sig] = value?.split('.') ?? [];
-      const fresh = !(id && sig && /^[a-z0-9-]{36}$/.test(id) && equal(sig, sign(id)));
-      const workspace = fresh ? randomUUID() : id;
-      if (fresh) res.cookie('nexus_demo', `${workspace}.${sign(workspace)}`, { httpOnly: true, sameSite: 'strict', secure, maxAge: 86_400_000 });
-      req.actor = { ...demoReviewer, workspace };
-      req.seed = () => structuredClone(seeded(workspace));
+      const session = demoSession(req, res);
+      req.actor = { ...demoReviewer, workspace: session.id };
+      req.expiresAt = session.expiresAt;
     } else {
       const token = req.get('Authorization')?.match(/^Bearer (.{32,256})$/)?.[1];
       req.actor = token && configured.find((actor) => equal(actor.tokenHash, digest(token)));
@@ -123,28 +137,30 @@ export function createApp(env = process.env, store = createStore(env.DATABASE_UR
     keyGenerator: (req) => req.actor.workspace,
   });
   if (env.CLOUD_DEMO === 'true') app.use('/api', workspaceLimit(150));
-  const withState = (req, fn, write = false) => store.run(req.actor.workspace, fn, { write, seed: req.seed });
+  // Demo workspaces are persisted on first access, so IDs are stable everywhere.
+  const withState = (req, fn, write = false) => store.run(req.actor.workspace, fn,
+    { write, ...(isDemo && { seed: demo, persist: true, expiresAt: req.expiresAt }) });
+  // Demo visitors review as one synthetic identity and propose as another.
+  const proposer = (req) => isDemo ? { ...demoContributor, workspace: req.actor.workspace } : req.actor;
   app.get('/api/state', async (req, res) => {
-    const state = await withState(req, (workspace) => workspace, isDemo);
+    const state = await withState(req, (workspace) => workspace);
     res.json({ ...state, demo: isDemo, storage: store.kind, role: req.actor.role, actor: req.actor.id, kinds, model: model?.name ?? null });
   });
   app.post('/api/ingest', upload.single('file'), async (req, res) => {
     const input = await extract(req);
-    res.json(await withState(req, (state) => ingest(state, req.actor, input), true));
+    res.json(await withState(req, (state) => ingest(state, proposer(req), input), true));
   });
   app.post('/api/demo/propose', async (req, res) => {
     if (!isDemo) throw new Problem(404, 'Demo is disabled.');
     res.json(await withState(req, (state) => {
       const source = state.sources.find((entry) => entry.kind === 'policy' && entry.title === 'Production retry policy' && entry.project === 'Platform');
       if (!source) throw new Problem(404, 'Demo policy is unavailable.');
-      return ingest(state, req.actor, { sourceId: source.id, text: demoChangeText, origin: 'Synthetic demo fixture' });
+      return ingest(state, proposer(req), { sourceId: source.id, text: demoChangeText, origin: 'Synthetic demo fixture' });
     }, true));
   });
   app.post('/api/demo/reset', async (req, res) => {
     if (!isDemo) throw new Problem(404, 'Demo is disabled.');
-    const seed = demo();
-    starter.set(req.actor.workspace, seed);
-    await withState(req, (state) => Object.assign(state, seed), true);
+    await withState(req, (state) => Object.assign(state, demo()), true);
     res.json({ reset: true });
   });
   app.post('/api/changes/:id/review', async (req, res) => {
@@ -193,6 +209,8 @@ export function createApp(env = process.env, store = createStore(env.DATABASE_UR
   app.use((error, _req, res, _next) => {
     const status = error instanceof multer.MulterError ? 400 : error.status ?? 500;
     if (status >= 500) console.error('Request failed', { code: error.code, name: error.name });
+    // Replace the new cookie set for this request too, so a reload starts cleanly.
+    if (error.sessionExpired) res.clearCookie(cookieName, cookieOptions);
     res.status(status).json({ error: status >= 500 ? 'The request failed. Please retry.' : error.message });
   });
   return app;
