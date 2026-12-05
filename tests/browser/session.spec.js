@@ -138,3 +138,80 @@ test('invalidates earlier Ask and Preflight results after approving a Memory PR'
   await page.getByRole('button', { name: 'Search evidence' }).click();
   await expect(page.getByText('Production retry limit is now two.', { exact: true })).toBeVisible();
 });
+
+test('a real restricted-PostgreSQL browser session switches between two tenant accounts', async ({ page }) => {
+  const database = process.env.TEST_DATABASE_URL;
+  test.skip(!database, 'Set TEST_DATABASE_URL to a disposable restricted PostgreSQL connection.');
+  const [{ once }, { randomUUID, randomBytes, createHash }, { createApp }, { createStore }] = await Promise.all([
+    import('node:events'), import('node:crypto'), import('../../src/server.js'), import('../../src/store.js'),
+  ]);
+  const suffix = randomUUID();
+  const users = ['A', 'B'].map((name) => {
+    const token = randomBytes(32).toString('hex');
+    return { id: `Private workspace ${name}`, token, tokenHash: createHash('sha256').update(token).digest('hex'),
+      workspace: `browser-${name}-${suffix}`, role: 'reviewer' };
+  });
+  const store = createStore(database);
+  const server = createApp({
+    DEMO_MODE: 'false', DATABASE_URL: database,
+    NEXUS_ACCOUNTS: JSON.stringify(users.map(({ token, ...account }) => account)),
+  }, store).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let release;
+  try {
+    const sourceTexts = ['Lantern reserve is eleven units.', 'Lantern reserve is eighty units.'];
+    for (const [index, user] of users.entries()) {
+      const response = await page.request.post(`${base}/api/ingest`, {
+        headers: { Authorization: `Bearer ${user.token}`, 'X-Nexus-Request': '1' },
+        data: { title: 'Lantern reserve policy', kind: 'policy', text: sourceTexts[index] },
+      });
+      expect(response.status()).toBe(200);
+    }
+    await page.addInitScript(() => {
+      const original = window.fetch.bind(window);
+      window.fetch = (input, options) => typeof options?.body === 'string' && options.body.includes('Supplied late Lantern')
+        ? original(input, { ...options, signal: undefined }) : original(input, options);
+    });
+    let captured;
+    const replyCaptured = new Promise((resolve) => { captured = resolve; });
+    const hold = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/ask', async (route) => {
+      if (!route.request().postData()?.includes('Supplied late Lantern')) return route.continue();
+      const reply = await route.fetch();
+      expect(reply.status()).toBe(200);
+      expect((await reply.json()).citations[0].quote).toBe(sourceTexts[0]);
+      captured();
+      await hold;
+      return route.fulfill({ response: reply });
+    });
+    const login = async (user) => {
+      await page.getByLabel('Access token').fill(user.token);
+      await page.getByRole('button', { name: 'Open workspace' }).click();
+      await page.getByLabel('Your question').waitFor();
+    };
+    const ask = async (query) => {
+      await page.getByLabel('Your question').fill(query);
+      await page.getByRole('button', { name: 'Search evidence' }).click();
+    };
+    await page.goto(`${base}/#ask`);
+    await login(users[0]);
+    await ask('What is the Lantern reserve?');
+    await expect(page.getByText(sourceTexts[0], { exact: true })).toBeVisible();
+    await ask('Supplied late Lantern reserve');
+    await replyCaptured;
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await login(users[1]);
+    await expect(page.getByText(sourceTexts[0], { exact: true })).toHaveCount(0);
+    const drained = page.waitForResponse((response) => response.request().postData()?.includes('Supplied late Lantern'));
+    release();
+    await drained;
+    await ask('What is the Lantern reserve?');
+    await expect(page.getByText(sourceTexts[1], { exact: true })).toBeVisible();
+    await expect(page.getByText(sourceTexts[0], { exact: true })).toHaveCount(0);
+  } finally {
+    release?.();
+    await new Promise((resolve) => server.close(resolve));
+    await store.close();
+  }
+});

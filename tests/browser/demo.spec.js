@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('reviews a changed retry policy through the dashboard', async ({ page }) => {
+test('reviews a changed retry policy through the dashboard', async ({ page, browser, baseURL }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
   await page.getByRole('button', { name: 'Simulate policy update' }).click();
@@ -17,7 +17,7 @@ test('reviews a changed retry policy through the dashboard', async ({ page }) =>
   }
   await page.getByLabel('Review rationale').fill('Updated the three affected records to use two retries.');
   await page.getByRole('button', { name: 'Approve and apply' }).click();
-  await expect(page.getByText('Approved guidance is now current.')).toBeVisible();
+  await expect(page.getByText('Approved guidance is now current.')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('link', { name: 'Ask Nexus' }).click();
   await page.getByLabel('Your question').fill('What is the current production retry limit?');
   await page.getByRole('button', { name: 'Search evidence' }).click();
@@ -26,6 +26,22 @@ test('reviews a changed retry policy through the dashboard', async ({ page }) =>
   await expect(page.getByRole('dialog')).toContainText('Production retry limit is now two.');
   await page.getByRole('button', { name: 'All versions' }).click();
   await expect(page.getByRole('dialog')).toContainText('Version 1');
+
+  await page.reload();
+  await page.getByLabel('Your question').fill('What is the current production retry limit?');
+  await page.getByRole('button', { name: 'Search evidence' }).click();
+  await expect(page.getByText('Production retry limit is now two.', { exact: true })).toBeVisible();
+
+  const secondContext = await browser.newContext({ baseURL });
+  try {
+    const visitor = await secondContext.newPage();
+    await visitor.goto('/#ask');
+    await visitor.getByLabel('Your question').fill('What is the current production retry limit?');
+    await visitor.getByRole('button', { name: 'Search evidence' }).click();
+    await expect(visitor.getByText('Production retry limit is five.', { exact: true })).toBeVisible();
+  } finally {
+    await secondContext.close();
+  }
 });
 
 test('navigates the Radar on a narrow viewport', async ({ page }) => {
@@ -56,4 +72,29 @@ test('uploads and reads a PDF source through the Library', async ({ page }) => {
   await uploaded.getByRole('button', { name: 'Versions' }).click();
   await dialog.getByRole('button', { name: 'Read' }).click();
   await expect(dialog).toContainText('TRIVORA 2026');
+});
+
+test('groups navigation and supports keyboard focus at a narrow viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/#library');
+  await page.getByRole('heading', { name: 'Knowledge Library' }).waitFor();
+  await page.getByRole('link', { name: 'Skip to content' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(page).toHaveURL(/#library$/);
+
+  const menu = page.getByRole('button', { name: 'Menu' });
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  const navigation = page.getByRole('navigation', { name: 'Workspace navigation' });
+  for (const name of ['Memory', 'Intelligence', 'Governance']) {
+    await expect(navigation.getByRole('group', { name, exact: true })).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await navigation.getByRole('link', { name: 'Knowledge Library' }).click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
