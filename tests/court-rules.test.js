@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { judges } from '../src/court/roles.js';
+import { parseOutput, schemaFor } from '../src/court/schema.js';
 import { selectedEvidence } from '../src/court/evidence.js';
 import { aggregate, inspect } from '../src/court/verdict.js';
+const heard = { securityReviewed: true, positions: 10 };
 import { createCourtRouter } from '../src/court/router.js';
 import { simulate } from '../src/court/providers.js';
 
@@ -17,33 +19,33 @@ const condition = { text: 'Record a staging result.', verification: 'test' };
 test('Court verdict rules reject an impossible proposal and defer weak novelty', () => {
   const impossible = panel(55);
   impossible[0].decision = impossible[1].decision = 'REJECTED';
-  assert.equal(aggregate(impossible, [], brief).gate, 'two_judges_reject');
+  assert.equal(aggregate(impossible, [], brief, heard).gate, 'two_judges_reject');
 
   const low = panel(45);
-  assert.equal(aggregate(low, [], brief).gate, 'score_below_minimum');
+  assert.equal(aggregate(low, [], brief, heard).gate, 'score_below_minimum');
 
   const weakNovelty = panel(76);
   for (const assessment of weakNovelty) assessment.subscores.strategic = 28;
-  assert.equal(aggregate(weakNovelty, [], brief).decision, 'DEFERRED');
+  assert.equal(aggregate(weakNovelty, [], brief, heard).decision, 'DEFERRED');
   weakNovelty[0].conditions = [condition];
-  assert.equal(aggregate(weakNovelty, [], brief).decision, 'DEFERRED');
-  assert.equal(aggregate(weakNovelty, [], brief).gate, 'score_below_approval');
+  assert.equal(aggregate(weakNovelty, [], brief, heard).decision, 'DEFERRED');
+  assert.equal(aggregate(weakNovelty, [], brief, heard).gate, 'score_below_approval');
   const meetsThreshold = panel(70);
   meetsThreshold[0].conditions = [condition];
-  assert.equal(aggregate(meetsThreshold, [], brief).decision, 'APPROVED_WITH_CONDITIONS');
+  assert.equal(aggregate(meetsThreshold, [], brief, heard).decision, 'APPROVED_WITH_CONDITIONS');
 });
 
 test('Court defers conflicting evidence and exact 30-point spread and always rejects critical risk', () => {
   const assessments = panel(84);
   assessments[0].subscores.evidence = 39;
   assessments[0].strongestAgainst = 'The published measurements contradict each other.';
-  assert.equal(aggregate(assessments, [], brief).gate, 'judge_evidence_below_minimum');
-  assert.equal(aggregate(assessments, [risk], brief).decision, 'REJECTED');
+  assert.equal(aggregate(assessments, [], brief, heard).gate, 'judge_evidence_below_minimum');
+  assert.equal(aggregate(assessments, [risk], brief, heard).decision, 'REJECTED');
   assessments[0].subscores.evidence = 70;
   assessments[0].score = 54;
-  assert.equal(aggregate(assessments, [], brief).gate, 'judge_score_spread');
+  assert.equal(aggregate(assessments, [], brief, heard).gate, 'judge_score_spread');
   assessments[0].risks = [risk];
-  assert.equal(aggregate(assessments, [], brief).gate, 'critical_security_or_privacy');
+  assert.equal(aggregate(assessments, [], brief, heard).gate, 'critical_security_or_privacy');
   assert.equal(aggregate(assessments.slice(1), [risk], brief), undefined);
 });
 
@@ -134,7 +136,7 @@ test('a majority rejection is never softened to a deferral by disagreement or th
     subscores: { evidence: 10, technical: 10, strategic: 10, execution: 10 },
     strongestFor: 'for', strongestAgainst: 'against', risks: [], conditions: [],
   }));
-  const verdict = aggregate(panel, [], { objective: 'o', expectedOutcome: 'e' });
+  const verdict = aggregate(panel, [], { objective: 'o', expectedOutcome: 'e' }, heard);
   assert.deepEqual([verdict.decision, verdict.gate], ['REJECTED', 'two_judges_reject']);
 });
 
@@ -163,4 +165,22 @@ test('an earlier court ruling is never classed as a found quote', () => {
   const vault = { sources: [{ id: 's1', title: 't', kind: 'decision', current: 'v1', status: 'active',
     versions: [{ id: 'v1', origin: 'NEXUS COURT', text: 'A previous ruling approved the plan.', number: 1 }] }] };
   assert.equal(selectedEvidence(vault, ['s1'])[0].classification, 'model_hypothesis');
+});
+
+test('a critical risk listed past the limit still vetoes approval', () => {
+  const task = { actor: 'security_officer', kind: 'submission' };
+  const filler = Array.from({ length: 6 }, (_, index) => ({ text: `minor ${index}`, severity: 'low', category: 'operational' }));
+  const reply = JSON.stringify({ actor: 'security_officer', position: 'support', arguments: [{ text: 'a', evidenceRefs: [] }], assumptions: [],
+    risks: [...filler, { text: 'exposes private prices', severity: 'critical', category: 'security' }], counterarguments: [], recommendation: 'r', confidence: 50 });
+  const opinion = parseOutput(reply, schemaFor(task, []));
+  assert.ok(opinion.risks.some((risk) => risk.severity === 'critical'));
+  assert.equal(opinion.risks.length, 6);
+});
+
+test('aggregation without stated coverage does not approve', () => {
+  const panel = ['evidence_judge', 'technical_judge', 'strategic_judge'].map((actor) => ({
+    actor, decision: 'APPROVED', score: 95, subscores: { evidence: 95, technical: 95, strategic: 95, execution: 95 },
+    strongestFor: 'for', strongestAgainst: 'against', risks: [], conditions: [],
+  }));
+  assert.equal(aggregate(panel, [], { objective: 'o', expectedOutcome: 'e' }).decision, 'DEFERRED');
 });

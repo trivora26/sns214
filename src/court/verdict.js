@@ -11,7 +11,7 @@ const distinct = (items) => [...new Set(items)];
 export const kindKey = (kind) => kind.trim().toLowerCase();
 
 // `coverage` says what was actually heard. A verdict never approves over a gap.
-export function aggregate(assessments, securityRisks, brief, coverage = { securityReviewed: true, positions: 10 }) {
+export function aggregate(assessments, securityRisks, brief, coverage = { securityReviewed: false, positions: 0 }) {
   const byActor = new Map(assessments.map((entry) => [entry.actor, entry]));
   if (!judges.every((actor) => byActor.has(actor))) return undefined;
   const panel = judges.map((actor) => byActor.get(actor));
@@ -30,7 +30,7 @@ export function aggregate(assessments, securityRisks, brief, coverage = { securi
   if (risks.some(critical)) [decision, gate] = ['REJECTED', 'critical_security_or_privacy'];
   else if (panel.filter((judge) => judge.decision === 'REJECTED').length >= rules.rejectVotes) [decision, gate] = ['REJECTED', 'two_judges_reject'];
   else if (!coverage.securityReviewed) [decision, gate] = ['DEFERRED', 'security_review_missing'];
-  else if (coverage.positions < rules.minimumPositions) [decision, gate] = ['DEFERRED', 'insufficient_debate'];
+  else if (!(coverage.positions >= rules.minimumPositions)) [decision, gate] = ['DEFERRED', 'insufficient_debate'];
   else if (spread >= rules.judgeSpread) [decision, gate] = ['DEFERRED', 'judge_score_spread'];
   else if (panel.some((judge) => judge.subscores.evidence < rules.individualEvidenceFloor)) [decision, gate] = ['DEFERRED', 'judge_evidence_below_minimum'];
   else if (weighted < rules.rejectScore) [decision, gate] = ['REJECTED', 'score_below_minimum'];

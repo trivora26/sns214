@@ -53,9 +53,16 @@ export function matches(value, schema) {
 
 // Shorten what is merely too long and drop unrequested keys. Nothing is added:
 // missing fields, wrong types and unknown references are still rejected.
+const severities = ['low', 'medium', 'high', 'critical'];
+function weight(item) {
+  const rank = severities.indexOf(String(item?.severity ?? '').toLowerCase()) + 1;
+  return rank * 10 + (['security', 'privacy'].includes(String(item?.category ?? '').toLowerCase()) ? 1 : 0);
+}
+
 function clip(value, schema) {
   if (schema.type === 'string' && typeof value === 'string' && value.length > schema.max) return `${value.slice(0, schema.max - 1).toWellFormed()}…`;
-  if (schema.type === 'array' && Array.isArray(value)) return value.slice(0, schema.max).map((item) => clip(item, schema.items));
+  // Shortening a list must never drop the risk that would veto approval.
+  if (schema.type === 'array' && Array.isArray(value)) return [...value].sort((a, b) => weight(b) - weight(a)).slice(0, schema.max).map((item) => clip(item, schema.items));
   if (schema.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) {
     return Object.fromEntries(Object.entries(schema.fields).filter(([key]) => Object.hasOwn(value, key)).map(([key, field]) => [key, clip(value[key], field)]));
   }
