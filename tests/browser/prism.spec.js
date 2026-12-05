@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test, expect } from '@playwright/test';
+import { openPage } from './navigation.js';
 import { createApp } from '../../src/server.js';
 import { createPrismStore } from '../../src/prism-store.js';
 
@@ -30,10 +31,7 @@ for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'de
         await expect(privacy).toBeVisible();
       };
       const signOut = () => page.getByRole('button', { name: 'Sign out' }).click();
-      const navigate = async (label) => {
-        if (viewport.name === 'mobile') await page.getByRole('button', { name: 'Menu', exact: true }).click();
-        await page.getByRole('link', { name: label, exact: true }).click();
-      };
+      const navigate = (label) => openPage(page, label);
       const privacy = page.getByRole('heading', { name: 'Privacy Control Center' });
       const [buyer, reviewer, planner] = ['Procurement Buyer', 'Independent Reviewer', 'Production Planner'];
       const outgoing = page.getByRole('article').filter({ has: page.getByRole('heading', { name: `${title} → production` }) });
@@ -50,7 +48,7 @@ for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'de
       await expect(page.getByRole('heading', { name: title })).toBeVisible();
 
       const sharingReason = `Owner-only reason ${run.slice(-6)}`;
-      await navigate('Privacy Control Center');
+      await navigate('Sharing');
       await page.getByLabel('Recipient department').selectOption('production');
       await page.getByLabel('Private source').selectOption({ label: title });
       await page.getByLabel('Component', { exact: true }).selectOption('BRACKET-12');
@@ -88,7 +86,7 @@ for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'de
       await page.getByRole('button', { name: /Approved delivery package/ }).click();
       await expect(page.getByRole('dialog')).toContainText('Released by procurement');
       await page.getByRole('button', { name: 'Close', exact: true }).click();
-      await navigate('Privacy Control Center');
+      await navigate('Sharing');
       await signOut();
       await signIn(reviewer);
       await outgoing.getByRole('button', { name: 'Revoke', exact: true }).click();
@@ -149,9 +147,9 @@ test('switching demo identity clears the previous one and ignores its late repli
   try {
     await page.goto(base);
     await signIn(page, 'Procurement Buyer');
-    await page.getByRole('link', { name: 'Decision Preflight' }).click();
+    await openPage(page, 'Decision Preflight');
     await page.getByLabel('Proposed decision').fill('Private buyer draft');
-    await page.getByRole('link', { name: 'Ask Nexus' }).click();
+    await openPage(page, 'Ask Nexus');
     await ask('first buyer question');
     await expect(page.getByText('Buyer private answer.')).toBeVisible();
     await ask('late buyer question');
@@ -164,13 +162,13 @@ test('switching demo identity clears the previous one and ignores its late repli
     const lateReply = page.waitForResponse((response) => response.request().postData()?.includes('late buyer question'));
     deliver();
     await lateReply;
-    await page.getByRole('link', { name: 'Ask Nexus' }).click();
+    await openPage(page, 'Ask Nexus');
     await expect(page.getByText('Buyer private answer.')).toHaveCount(0);
     await expect(page.getByText('Buyer private late answer.')).toHaveCount(0);
     expect(await page.evaluate(() => window.latePainted)).toBe(false);
-    await page.getByRole('link', { name: 'Decision Preflight' }).click();
+    await openPage(page, 'Decision Preflight');
     await expect(page.getByLabel('Proposed decision')).toHaveValue('');
-    await page.getByRole('link', { name: 'Knowledge Library' }).click();
+    await openPage(page, 'Knowledge Library');
     await expect(page.getByRole('button', { name: 'Add source' })).toHaveCount(0);
 
     // Another tab switches identity; this page must drop what it was showing.
@@ -211,7 +209,7 @@ test('pending disclosure card shows honest reviewer context and warnings only wh
       await page.getByRole('button', { name: `Continue as ${role}` }).click();
       await expect(page.getByRole('heading', { name: 'Privacy Control Center' })).toBeVisible();
     };
-    const navigate = (label) => page.getByRole('link', { name: label, exact: true }).click();
+    const navigate = (label) => openPage(page, label);
     const outgoing = page.getByRole('article').filter({ has: page.getByRole('heading', { name: `${title} → production` }) });
 
     await signIn('Procurement Buyer');
@@ -222,7 +220,7 @@ test('pending disclosure card shows honest reviewer context and warnings only wh
     await page.getByRole('button', { name: 'Ingest source' }).click();
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
 
-    await navigate('Privacy Control Center');
+    await navigate('Sharing');
     await page.getByLabel('Recipient department').selectOption('production');
     await page.getByLabel('Private source').selectOption({ label: title });
     await page.getByLabel('Component', { exact: true }).selectOption('PUMP-7');
@@ -242,7 +240,7 @@ test('pending disclosure card shows honest reviewer context and warnings only wh
     await page.getByRole('button', { name: 'Propose version' }).click();
     await expect(page.getByRole('heading', { name: 'Knowledge CI' })).toBeVisible();
 
-    await navigate('Privacy Control Center');
+    await navigate('Sharing');
     await expect(outgoing.getByText('Source is under review')).toBeVisible();
     await expect(outgoing.getByText('Expires within 24 hours')).toHaveCount(0);
   } finally {
@@ -269,9 +267,9 @@ test('overview surfaces pending releases, Memory PR names only releases approval
     await target.getByRole('button', { name: `Continue as ${role}` }).click();
     await expect(target.getByRole('button', { name: 'Sign out' })).toBeVisible();
   };
-  const navigate = (target, label) => target.getByRole('link', { name: label, exact: true }).click();
+  const navigate = (target, label) => openPage(target, label);
   const proposeRelease = async (target, sourceTitle, component, delay) => {
-    await navigate(target, 'Privacy Control Center');
+    await navigate(target, 'Sharing');
     await target.getByLabel('Recipient department').selectOption('production');
     await target.getByLabel('Private source').selectOption({ label: sourceTitle });
     await target.getByLabel('Component', { exact: true }).selectOption(component);
@@ -315,7 +313,7 @@ test('overview surfaces pending releases, Memory PR names only releases approval
     await proposeRelease(page, sourceB, 'BRACKET-12', 5);
 
     // J2: Buyer sees pending releases in Overview "Needs your attention" and can click straight to sharing.
-    await navigate(page, 'Overview');
+    await navigate(page, 'Briefing');
     const attentionPanel = page.locator('.panel').filter({ has: page.getByRole('heading', { name: 'Needs your attention' }) });
     await expect(attentionPanel.getByText('No reviews are waiting.')).toHaveCount(0);
     await expect(attentionPanel.getByText(`${sourceA} → Production`).first()).toBeVisible();
@@ -337,7 +335,7 @@ test('overview surfaces pending releases, Memory PR names only releases approval
     await actOnCard(`${sourceA} → production`, 'VALVE-4', 'Revoke', 'Confirm revocation');
 
     // J2: Reviewer still sees pending PUMP-7 release on Overview, then clears on identity switch to Planner.
-    await navigate(page, 'Overview');
+    await navigate(page, 'Briefing');
     await expect(attentionPanel.getByText('No reviews are waiting.')).toHaveCount(0);
     await expect(attentionPanel.getByText('PUMP-7 · Release proposal · Waiting for your decision.')).toBeVisible();
     await expect(attentionPanel.getByText('VALVE-4')).toHaveCount(0);
@@ -345,7 +343,7 @@ test('overview surfaces pending releases, Memory PR names only releases approval
     // J7: Planner (read-only) overview points to approved packages and Ask defaults to approved packages.
     await page.getByRole('button', { name: 'Sign out' }).click();
     await signIn(page, 'Production Planner');
-    await navigate(page, 'Overview');
+    await navigate(page, 'Briefing');
     await expect(attentionPanel.getByText(`${sourceA} → Production`)).toHaveCount(0);
     await expect(attentionPanel.getByRole('link', { name: 'Open approved packages' })).toBeVisible();
     await expect(attentionPanel.getByRole('link', { name: 'Open Knowledge Library' })).toHaveCount(0);
@@ -378,7 +376,7 @@ test('overview surfaces pending releases, Memory PR names only releases approval
 
     await reviewerPage.getByRole('button', { name: 'Sign out' }).click();
     await signIn(reviewerPage, 'Independent Reviewer');
-    await reviewerPage.getByRole('link', { name: /^Memory PR/ }).click();
+    await openPage(reviewerPage, 'Memory PR');
     await expect(reviewerPage.getByText('Releases affected by approval')).toBeVisible();
     await expect(reviewerPage.getByText(`${sourceA} → Production (BRACKET-12, approved)`)).toBeVisible();
     await expect(reviewerPage.getByText(`${sourceA} → Production (PUMP-7, pending)`)).toBeVisible();

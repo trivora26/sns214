@@ -4,21 +4,22 @@ import benchmark from '../bench/results/summary.json';
 import { icon, esc, cap, status, tag, dept, deptName, time, notice, empty, inspector, foldToggle } from './ui.js';
 import { boundaryArt, knowledgeMapArt, lineageArt, markChangedWords } from './art.js';
 
-const overviewLink = ['overview', 'Overview', 'layout-dashboard'];
-const navGroups = [
-  ['Memory', [
-    ['library', 'Knowledge Library', 'database'], ['ask', 'Ask Nexus', 'search'],
-    ['decisions', 'Decision DNA', 'git-branch'], ['timeline', 'Knowledge Timeline', 'history'],
+// Four primary destinations. Memory and Discover hold sub-pages shown as tabs; every
+// sub-page keeps its own hash, so old links still open the same page.
+const briefingLink = ['overview', 'Briefing', 'layout-dashboard'];
+const sections = [
+  ['Memory', 'database', [
+    ['library', 'Knowledge Library'], ['decisions', 'Decision DNA'], ['timeline', 'Knowledge Timeline'], ['reviews', 'Memory PR'],
   ]],
-  ['Intelligence', [
-    ['radar', 'ECHO Radar', 'radar'], ['ci', 'Knowledge CI', 'workflow'], ['preflight', 'Decision Preflight', 'shield-check'],
+  ['Discover', 'search', [
+    ['ask', 'Ask Nexus'], ['radar', 'ECHO Radar'], ['ci', 'Knowledge CI'], ['preflight', 'Decision Preflight'],
   ]],
-  ['Governance', [['reviews', 'Memory PR', 'git-pull-request']]],
 ];
-const prismLink = ['prism', 'Privacy Control Center', 'shield-check'];
-const visibleGroups = () => navGroups.map(([label, entries]) =>
-  [label, label === 'Governance' && state?.prism ? [...entries, prismLink] : entries]);
-const visibleNav = () => [overviewLink, ...visibleGroups().flatMap(([, entries]) => entries)];
+// Sharing exists only in PRISM mode; legacy mode shows no destination that leads nowhere.
+const sharingLink = ['prism', 'Sharing', 'share-2'];
+const pageNames = () => [['overview', 'Briefing'], ...sections.flatMap(([, , entries]) => entries),
+  ...(state?.prism ? [['prism', 'Privacy Control Center']] : [])];
+const sectionOf = (page) => sections.find(([, , entries]) => entries.some(([id]) => id === page));
 const deliveryPurpose = 'delivery-planning';
 const root = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -41,7 +42,7 @@ let releaseRefresh;
 let prismRead = 0;
 const releasedQuestionsShown = new Set();
 const normalizeQuestion = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-const selectedPage = () => visibleNav().some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+const selectedPage = () => pageNames().some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 const source = (id) => state.sources.find((entry) => entry.id === id);
 const version = (item, id = item?.current) => item?.versions.find((entry) => entry.id === id);
 const pending = () => state.changes.filter((entry) => entry.status === 'review required');
@@ -406,7 +407,7 @@ function overview() {
   return `<div class="page overview-page">
     <div class="overview-lead">
       <header class="overview-head">
-        <h1>Intelligence overview</h1>
+        <h1>Briefing</h1>
         <p class="hero-line">What your organization knows, what changed, and what depends on it.</p>
       </header>
       <section class="panel overview-attention${attentionCount ? ' has-attention' : ''}" aria-labelledby="attention-title">
@@ -918,9 +919,17 @@ function prismSkeleton() {
 function render() {
   if (!state) return;
   const page = selectedPage();
-  const label = visibleNav().find(([id]) => id === page)[1];
-  const groups = visibleGroups();
-  const navLink = ([id, name, glyphEntry]) => `<a href="#${id}" ${id === page ? 'aria-current="page"' : ''} title="${name}">${icon(glyphEntry)}<span class="nav-text">${name}</span>${id === 'reviews' && pending().length ? `<small class="nav-count">${pending().length}<span class="visually-hidden"> open</span></small>` : ''}</a>`;
+  const label = pageNames().find(([id]) => id === page)[1];
+  const current = sectionOf(page);
+  const count = pending().length;
+  const primaryLink = ([id, name, glyphEntry]) => `<a href="#${id}" ${id === page ? 'aria-current="page"' : ''} title="${name}">${icon(glyphEntry)}<span class="nav-text">${name}</span></a>`;
+  // A destination link opens its first page, or stays on the current page when already there.
+  const sectionLink = ([name, glyphEntry, entries]) => {
+    const here = current?.[0] === name;
+    const badge = name === 'Memory' && count ? ` <small class="nav-count">${count}<span class="visually-hidden"> open ${count === 1 ? 'review' : 'reviews'}</span></small>` : '';
+    return `<a href="#${here ? page : entries[0][0]}" ${here ? 'aria-current="true"' : ''} title="${name}">${icon(glyphEntry)}<span class="nav-text">${name}</span>${badge}</a>`;
+  };
+  const subnav = current ? `<nav class="subnav" aria-label="${current[0]} pages"><ul>${current[2].map(([id, name]) => `<li><a href="#${id}" ${id === page ? 'aria-current="page"' : ''}>${name}${id === 'reviews' && count ? ` <small class="nav-count">${count}<span class="visually-hidden"> open</span></small>` : ''}</a></li>`).join('')}</ul></nav>` : '';
   document.title = `${label} · Neural Nexus`;
   const views = {
     overview, library: () => library(), ask: askView, decisions: () => library(true),
@@ -934,7 +943,7 @@ function render() {
     <aside id="workspace-sidebar" class="sidebar ${mobileOpen ? 'mobile-open' : ''}">
       <button class="button quiet icon-only drawer-close" data-action="menu" aria-label="Close menu">${icon('x')}</button>
       <a href="#overview" class="brand"><span class="brand-mark">${icon('network')}</span><span class="brand-name">Neural Nexus<small>Living Organizational Memory</small></span></a>
-      <nav aria-label="Workspace navigation">${navLink(overviewLink)}${groups.map(([name, entries]) => `<div class="nav-group" role="group" aria-label="${esc(name)}"><p class="nav-label">${esc(name)}</p>${entries.map(navLink).join('')}</div>`).join('')}</nav>
+      <nav aria-label="Workspace navigation">${primaryLink(briefingLink)}${sections.map(sectionLink).join('')}${state.prism ? primaryLink(sharingLink) : ''}</nav>
       <button class="button quiet sidebar-collapse" data-action="collapse" aria-controls="workspace-sidebar" aria-expanded="${!sidebarCollapsed}">${whenOpen}${whenClosed}<span class="nav-text">${sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span></button>
     </aside>
     ${mobileOpen ? '<button class="mobile-backdrop" data-action="menu" tabindex="-1" aria-label="Close menu"></button>' : ''}
@@ -946,11 +955,24 @@ function render() {
         <div class="identity"><strong>${esc(state.identityTitle ?? state.actor)}</strong><span>${esc(ROLE_LABELS[state.role] ?? state.role)}</span></div>
         ${state.demo ? '' : `<button class="button quiet signout" data-action="logout">${icon('log-out')}<span class="label-text">Sign out${state.session ? '<span class="signout-extra"> · switch identity</span>' : ''}</span></button>`}
       </header>
-      <main id="main" tabindex="-1" ${mobileOpen ? 'inert' : ''}>${views[page]()}</main>
+      <main id="main" tabindex="-1" ${mobileOpen ? 'inert' : ''}>${subnav}${views[page]()}</main>
       <footer><span>Neural Nexus</span><span>TRIVORA · Project Echo</span></footer>
     </div>
   </div>`;
+  revealCurrentTab();
   if (page === 'prism') void loadPrism();
+}
+
+// On a narrow screen the tab row scrolls sideways; bring the current tab into view
+// without moving the page vertically.
+function revealCurrentTab() {
+  const list = root.querySelector('.subnav ul');
+  const tab = list?.querySelector('[aria-current="page"]');
+  if (!tab) return;
+  const start = tab.parentElement.offsetLeft - list.offsetLeft;
+  const end = start + tab.parentElement.offsetWidth;
+  // Centred, so the tabs on either side show that the row scrolls.
+  if (start < list.scrollLeft || end > list.scrollLeft + list.clientWidth) list.scrollLeft = Math.max(0, (start + end - list.clientWidth) / 2);
 }
 
 async function loadPrism(identity = session, refresh = false) {
@@ -1182,7 +1204,7 @@ function hideReviewConfirmation(form) {
 function toggleMenu() {
   mobileOpen = !mobileOpen;
   render();
-  (mobileOpen ? root.querySelector('nav [aria-current="page"]') : root.querySelector('.mobile-menu'))?.focus();
+  (mobileOpen ? root.querySelector('.sidebar nav [aria-current]') : root.querySelector('.mobile-menu'))?.focus();
 }
 
 function navigate(page) {
@@ -1390,7 +1412,8 @@ document.addEventListener('click', async (event) => {
     document.querySelector('#main').focus();
     return;
   }
-  if (mobileOpen && event.target.closest('nav [aria-current="page"]')) {
+  // Choosing the page already shown only closes the drawer.
+  if (mobileOpen && event.target.closest('.sidebar nav a')?.getAttribute('href') === '#' + selectedPage()) {
     event.preventDefault();
     toggleMenu();
     return;

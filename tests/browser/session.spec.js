@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openPage } from './navigation.js';
 
 const identity = (name) => ({
   sources: [], changes: [], discoveries: [], events: [], demo: false,
@@ -54,11 +55,11 @@ test('clears private answers and rejects late replies after switching accounts i
   try {
     await page.goto('/');
     await login(keyA);
-    await page.getByRole('link', { name: 'Decision Preflight' }).click();
+    await openPage(page, 'Decision Preflight');
     await page.getByLabel('Proposed decision').fill('Private draft from A');
     await page.getByRole('button', { name: 'Check proposal' }).click();
     await expect(page.getByText('Organization A private preflight.')).toBeVisible();
-    await page.getByRole('link', { name: 'Ask Nexus' }).click();
+    await openPage(page, 'Ask Nexus');
     await ask('first private question');
     await expect(page.getByText('Organization A private answer.')).toBeVisible();
     await ask('late private question');
@@ -73,7 +74,7 @@ test('clears private answers and rejects late replies after switching accounts i
     await expect(page.getByText('Organization B private answer.')).toBeVisible();
     await expect(page.getByText('Organization A late private answer.')).toHaveCount(0);
     expect(await page.evaluate(() => window.latePrivateAnswerPainted)).toBe(false);
-    await page.getByRole('link', { name: 'Decision Preflight' }).click();
+    await openPage(page, 'Decision Preflight');
     await expect(page.getByLabel('Proposed decision')).toHaveValue('');
     await expect(page.getByText('Organization A private preflight.')).toHaveCount(0);
   } finally {
@@ -99,22 +100,22 @@ test('invalidates earlier Ask and Preflight results after approving a Memory PR'
     return route.fulfill({ json: { mode: 'extractive', answer: 'Late superseded evidence.' } });
   });
   await page.goto('/');
-  await page.getByRole('link', { name: 'Ask Nexus' }).click();
+  await openPage(page, 'Ask Nexus');
   await page.getByLabel('Your question').fill('What is the current production retry limit?');
   await page.getByRole('button', { name: 'Search evidence' }).click();
   await expect(page.getByText('Production retry limit is five.', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Decision Preflight' }).click();
+  await openPage(page, 'Decision Preflight');
   await page.getByLabel('Proposed decision').fill('Keep five retries for the next production rollout.');
   await page.getByRole('button', { name: 'Check proposal' }).click();
   await expect(page.getByRole('heading', { name: 'Evidence briefing' })).toBeVisible();
-  await page.getByRole('link', { name: 'Overview', exact: true }).click();
+  await openPage(page, 'Briefing');
   await page.getByRole('button', { name: 'Simulate policy update' }).click();
   await expect(page.getByRole('heading', { name: 'Knowledge CI' })).toBeVisible();
-  await page.getByRole('link', { name: 'Ask Nexus' }).click();
+  await openPage(page, 'Ask Nexus');
   await page.getByLabel('Your question').fill('late approval query');
   await page.getByRole('button', { name: 'Search evidence' }).click();
   await oldResultsRequested;
-  await page.getByRole('link', { name: 'Knowledge CI' }).click();
+  await openPage(page, 'Knowledge CI');
   await page.getByRole('button', { name: 'Review Memory PR' }).click();
   for (const name of ['Decision A', 'Runbook B', 'Project C']) {
     const group = page.getByRole('group', { name: new RegExp(name) });
@@ -126,15 +127,15 @@ test('invalidates earlier Ask and Preflight results after approving a Memory PR'
   await page.getByRole('button', { name: 'Approve and apply' }).click();
   await page.getByRole('button', { name: 'Confirm approval' }).click();
   await expect(page.getByText('Approved guidance is now current.')).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('link', { name: 'Ask Nexus' }).click();
+  await openPage(page, 'Ask Nexus');
   const lateReply = page.waitForResponse((response) => response.request().postData()?.includes('late approval query'));
   deliver();
   await lateReply;
   await expect(page.getByText('Production retry limit is five.', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Late superseded evidence.')).toHaveCount(0);
-  await page.getByRole('link', { name: 'Decision Preflight' }).click();
+  await openPage(page, 'Decision Preflight');
   await expect(page.getByRole('heading', { name: 'Evidence briefing' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Ask Nexus' }).click();
+  await openPage(page, 'Ask Nexus');
   await page.getByLabel('Your question').fill('What is the current production retry limit?');
   await page.getByRole('button', { name: 'Search evidence' }).click();
   await expect(page.getByText('Production retry limit is now two.', { exact: true })).toBeVisible();

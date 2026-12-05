@@ -1,0 +1,54 @@
+# Demonstration script
+
+URL: <https://sns214.vercel.app>. About five minutes. Every record is fabricated and its title starts with `[Synthetic]`. No model is called; answers are quoted passages. Gmail, GitHub and Drive connectors are **planned, not built**. No learning from use is implemented.
+
+## Before you start (2 minutes)
+
+1. Open the URL and choose **Continue as Procurement Buyer**. In **Memory → Knowledge Library** there should be 9 `[Synthetic]` records.
+2. In **Briefing** there should be one source change waiting.
+3. If either is missing, someone has changed the shared demo. Follow "Reset" below.
+
+Anyone with the link can use any role, so do the run in one sitting.
+
+## Starting state
+
+- Procurement vault: 9 records, including a supplier delivery commitment, four records that depend on it, a private negotiation memo, and an incident and issue from two projects.
+- One approved release to Production: BRACKET-12, 14 days, impact possible, mitigation planned.
+- One open change: the commitment moves from six to eight weeks.
+
+## Steps
+
+| # | Identity | Do | Expect | Say |
+| --- | --- | --- | --- | --- |
+| 1 | Independent Reviewer | **Briefing**, then **Inspect impact** | Before and after text; a diagram from the commitment to 4 records | "A supplier date changed. These four records relied on it, through links people recorded." |
+| 2 | Reviewer | **Review Memory PR**. Choose a disposition for each record, add a rationale, approve and confirm | The change is approved; both versions are kept | "A person decides. Nothing is rewritten automatically." |
+| 3 | Reviewer | **Discover → ECHO Radar** | The current bracket issue paired with the past pump incident, with shared terms | "A possible match from another project, found by shared wording. It is not a verified cause." |
+| 4 | Production Planner (sign out first) | **Sharing** | One released package with four facts | "Production sees four approved facts, not the source." |
+| 5 | Planner | **Discover → Ask Nexus**, scope **Approved delivery packages**, ask `What is the BRACKET-12 delivery delay?` | A cited answer: 14 days | "The citation is the released package." |
+| 6 | Planner | Ask `What is the negotiated BRACKET-12 price?` | No private evidence | "The price stays in Procurement." |
+| 7 | Procurement Buyer | **Sharing**: propose a release from the delivery status record: component `VALVE-4`, 7 days, `possible`, `planned`, expiry a few days ahead | Pending; the buyer has no approve button | "The proposer cannot approve." |
+| 8 | Reviewer | **Sharing**: approve it, then **Revoke** the BRACKET-12 release | One approved, one revoked | "Approval and withdrawal are both explicit." |
+| 9 | Planner | Ask the step 5 question again | No approved package answers it | "Revocation stops future access. It cannot recall what was already read." |
+
+## Say this if asked
+
+- **AI:** an optional explanation provider is built and switched off. In a small local test it did not find more expected facts than the plain search (3 of 5 against 4 of 5).
+- **Connectors:** designed only. They need real sign-in first, because this demo lets anyone pick a role.
+- **Learning:** not implemented.
+- **Audit:** refused private questions are not recorded.
+- **Encryption:** transport and provider storage encryption only; no application-level encryption.
+- **Dependencies:** recorded by hand, and they do not cross departments.
+
+## If something fails
+
+- Page does not load: reload once. The backend may be starting.
+- "Your session ended" or the identity changed: choose the role again. Roles are shared across tabs.
+- Site unavailable: use the captures in `docs/screenshots/`, and say they are captures.
+
+## Reset
+
+Nothing is deleted. A maintainer points `PRISM_DEMO_WORKSPACE` at a new name beginning `prism-demo-`, redeploys the Neon preview function, then runs `SEED_BASE_URL=<url> node scripts/seed-synthetic-demo.mjs`. Earlier workspaces stay in the database under their old names.
+
+## Expiry
+
+The released package expires 6 days after seeding. The preview database branch expires **December 12, 2026 at 12:00 UTC**; after that the site stops working.

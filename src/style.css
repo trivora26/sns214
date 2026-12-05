@@ -82,14 +82,25 @@ code { font-family: var(--font-mono); font-size: var(--text-small); overflow-wra
 .brand small { display: block; margin-top: 2px; font-family: var(--font-sans); font-size: 0.75rem; font-weight: 400; color: var(--ever-muted); }
 .brand-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-pill); background: var(--canvas); color: var(--primary); }
 nav, .nav-group { display: grid; gap: 2px; }
-nav { gap: var(--s4); }
+.sidebar nav { gap: 2px; }
 .nav-label { padding: 0 var(--s3); margin-bottom: 2px; font-size: var(--text-small); font-weight: 600; color: var(--ever-muted); }
-nav a { display: flex; align-items: center; gap: var(--s3); min-height: var(--target); padding: var(--s2) var(--s3); border-radius: var(--r-control); color: var(--ever-text); text-decoration: none; }
-nav a .icon { color: var(--ever-muted); }
-nav a:hover { background: var(--ever-hover); color: var(--ever-text); }
-nav a[aria-current="page"] { background: var(--ever-hover); color: var(--surface); font-weight: 650; box-shadow: inset 3px 0 0 var(--ever-text); }
-nav a[aria-current="page"] .icon { color: var(--surface); }
+.sidebar nav a { display: flex; align-items: center; gap: var(--s3); min-height: var(--target); padding: var(--s2) var(--s3); border-radius: var(--r-control); color: var(--ever-text); text-decoration: none; }
+.sidebar nav a .icon { color: var(--ever-muted); }
+.sidebar nav a:hover { background: var(--ever-hover); color: var(--ever-text); }
+.sidebar nav a:is([aria-current="page"], [aria-current="true"]) { background: var(--ever-hover); color: var(--surface); font-weight: 650; box-shadow: inset 3px 0 0 var(--ever-text); }
+.sidebar nav a:is([aria-current="page"], [aria-current="true"]) .icon { color: var(--surface); }
 .nav-count { margin-left: auto; min-width: 22px; padding: 0 var(--s2); border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-text); text-align: center; font-size: var(--text-small); font-weight: 650; }
+/* Secondary navigation: the pages inside Memory and Discover. It scrolls sideways on
+ * its own at narrow widths, so the page never overflows. */
+.subnav { margin: calc(-1 * var(--s4)) 0 var(--s6); border-bottom: 1px solid var(--border); }
+.subnav ul { display: flex; gap: var(--s1); margin: 0; padding: 0; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+/* Positioned, so the hidden count text stays inside the scrolling row. */
+.subnav li { flex: none; position: relative; }
+.subnav a { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--target); padding: 0 var(--s3); border-bottom: 3px solid transparent; color: var(--text-secondary); font-size: var(--text-body); font-weight: 550; text-decoration: none; white-space: nowrap; }
+.subnav a:hover { color: var(--primary); border-bottom-color: var(--border-control); }
+.subnav a[aria-current="page"] { color: var(--primary); font-weight: 700; border-bottom-color: var(--primary); }
+.subnav a:focus-visible { outline-offset: -3px; }
+.subnav .nav-count { margin-left: 0; }
 .sidebar .button.quiet { color: var(--ever-text); }
 .sidebar .button.quiet:hover { background: var(--ever-hover); }
 .sidebar-collapse, .drawer-close, .sidebar .when-closed { display: none !important; }
@@ -112,7 +123,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: va
 /* ---------- Page building blocks ---------- */
 .page { display: grid; gap: var(--s7); min-width: 0; }
 .page, .panel, .prism-ui, form { grid-template-columns: minmax(0, 1fr); }
-main > :first-child { animation: page-in .32s var(--ease) both; }
+/* The tabs stay still; only the page beneath them enters. */
+main > :first-child:not(.subnav), main > .subnav + * { animation: page-in .32s var(--ease) both; }
 @keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .page-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s7); padding-bottom: var(--s5); border-bottom: 1px solid var(--border); }
 .page-heading > div { display: grid; gap: var(--s3); max-width: 760px; }
@@ -513,12 +525,12 @@ dialog::backdrop { background: rgb(32 58 53 / .5); }
   .collapsed .sidebar { padding-inline: var(--s2); }
   .collapsed .brand { padding: 0; justify-content: center; }
   .collapsed :is(.brand-name, .nav-text, .nav-label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .collapsed nav a { justify-content: center; padding: var(--s2); }
+  .collapsed .sidebar nav a { justify-content: center; padding: var(--s2); }
   .collapsed .sidebar-collapse { padding: 0; }
   .collapsed .when-closed { display: inline-grid !important; }
   .collapsed .when-open { display: none; }
-  .collapsed nav a { position: relative; }
-  .collapsed .nav-count { position: absolute; top: 0; right: 0; margin: 0; }
+  .collapsed .sidebar nav a { position: relative; }
+  .collapsed .sidebar .nav-count { position: absolute; top: 0; right: 0; margin: 0; }
   main { padding: var(--s6) var(--s5) var(--s7); }
   .topbar { padding-inline: var(--s5); }
 }
@@ -596,10 +608,10 @@ dialog::backdrop { background: rgb(32 58 53 / .5); }
   .sidebar { gap: var(--s3); width: min(300px, 86vw); padding: max(var(--s3), env(safe-area-inset-top)) var(--s3) max(var(--s4), env(safe-area-inset-bottom)) max(var(--s3), env(safe-area-inset-left)); overscroll-behavior: contain; }
   .drawer-close { position: absolute; top: max(var(--s3), env(safe-area-inset-top)); right: var(--s2); }
   .brand { padding-right: 52px; }
-  nav { gap: var(--s2); }
   .nav-group { gap: 0; }
+  .subnav { margin: calc(-1 * var(--s2)) calc(-1 * var(--gutter-r)) var(--s4) calc(-1 * var(--gutter-l)); padding-inline: calc(var(--gutter-l) - var(--s3)) 0; }
   .nav-label { margin: 0; padding-top: var(--s1); font-size: 0.75rem; line-height: 1.4; }
-  nav a { padding-block: 0; }
+  .sidebar nav a { padding-block: 0; }
 
   /* Page frame and type scale */
   main { padding: var(--s4) var(--gutter-r) var(--s6) var(--gutter-l); }

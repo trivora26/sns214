@@ -40,7 +40,7 @@ const menu = async (page, label) => {
 test('legacy demo pages at 390', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: H });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
   await shot(page, 'legacy-overview-idle');
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await shot(page, 'menu-drawer');
@@ -49,7 +49,7 @@ test('legacy demo pages at 390', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Knowledge CI' })).toBeVisible();
   await shot(page, 'knowledge-ci');
   await page.goto('/#overview');
-  await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
   await shot(page, 'legacy-overview-pending');
   await page.goto('/#reviews');
   await expect(page.getByRole('heading', { name: 'Memory PR' })).toBeVisible();
@@ -92,7 +92,7 @@ test('legacy demo pages at 390', async ({ page }) => {
 test('legacy overview at 1440', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
   await shot(page, 'desktop-legacy-overview', 1440);
 });
 
@@ -155,7 +155,7 @@ test('PRISM sharing pages', async ({ page }) => {
         await shot(page, `${tag}sharing-${key}`, width);
         if (width === 390 || key === 'buyer') {
           await page.goto(`${base}/#overview`);
-          await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
+          await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
           await shot(page, `${tag}overview-${key}`, width);
         }
         if (width === 390 && key === 'buyer') {

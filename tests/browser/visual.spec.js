@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test, expect } from '@playwright/test';
+import { openPage } from './navigation.js';
 import { createApp } from '../../src/server.js';
 import { createPrismStore } from '../../src/prism-store.js';
 
@@ -26,7 +27,7 @@ async function openMocked(page, state) {
   await page.goto('/#overview');
   await page.getByLabel('Access token').fill('synthetic-visual-token');
   await page.getByRole('button', { name: 'Open workspace' }).click();
-  await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
 }
 
 const noInlineStyle = (page) => page.evaluate(() => document.querySelectorAll('[style]').length);
@@ -174,13 +175,13 @@ for (const width of [320, 390, 1440]) {
   test(`legacy overview and Knowledge CI do not overflow at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
     expect(await scrollWidth(page)).toBeLessThanOrEqual(width);
     await page.getByRole('button', { name: 'Simulate policy update' }).click();
     await expect(page.getByRole('heading', { name: 'Knowledge CI' })).toBeVisible();
     expect(await scrollWidth(page)).toBeLessThanOrEqual(width);
     await page.goto('/#overview');
-    await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
     await expect(page.locator('.overview-attention').getByRole('button', { name: /^Inspect impact for/ })).toBeInViewport();
     expect(await scrollWidth(page)).toBeLessThanOrEqual(width);
     expect(await noInlineStyle(page)).toBe(0);
@@ -247,7 +248,7 @@ test('switching identity in one tab leaves no title, ID or reason of the previou
   const upstream = `Buyer supplier ledger ${run}`;
   const dependent = `Buyer allocation plan ${run}`;
   const reason = `Buyer-only reason ${run}`;
-  const navigate = (label) => page.getByRole('link', { name: label, exact: true }).click();
+  const navigate = (label) => openPage(page, label);
   const signIn = async (role) => {
     await page.getByRole('button', { name: `Continue as ${role}` }).click();
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
@@ -274,7 +275,7 @@ test('switching identity in one tab leaves no title, ID or reason of the previou
     const ids = await page.evaluate(() => [...document.querySelectorAll('[data-action^="versions:"], [data-action^="ingest:"]')]
       .map((element) => element.dataset.action.split(':')[1]));
     expect(ids.length).toBeGreaterThanOrEqual(2);
-    await navigate('Privacy Control Center');
+    await navigate('Sharing');
     await page.getByLabel('Recipient department').selectOption('production');
     await page.getByLabel('Private source').selectOption({ label: upstream });
     await page.getByLabel('Component', { exact: true }).selectOption('BRACKET-12');
@@ -289,7 +290,7 @@ test('switching identity in one tab leaves no title, ID or reason of the previou
       ...[...document.querySelectorAll('.release [data-action^="evidence:"]')].flatMap((element) => element.dataset.action.split(':').slice(1, 3)),
     ]);
     expect(releaseIds.length).toBeGreaterThanOrEqual(2);
-    await navigate('Overview');
+    await navigate('Briefing');
     await expect(page.locator('.overview-map svg .node')).toHaveCount(2);
 
     await page.getByRole('button', { name: 'Sign out' }).click();
@@ -303,7 +304,7 @@ test('switching identity in one tab leaves no title, ID or reason of the previou
     await expect(page.getByRole('heading', { name: 'Delivery update from procurement' })).toBeVisible();
 
     const leaks = [upstream, dependent, reason, run, '424242', ...ids, ...releaseIds];
-    for (const view of ['Privacy Control Center', 'Overview', 'Knowledge Library', 'Knowledge CI', 'Knowledge Timeline']) {
+    for (const view of ['Sharing', 'Briefing', 'Knowledge Library', 'Knowledge CI', 'Knowledge Timeline']) {
       await navigate(view);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       const html = await page.evaluate(() => document.documentElement.outerHTML);
@@ -311,7 +312,7 @@ test('switching identity in one tab leaves no title, ID or reason of the previou
       expect(await noInlineStyle(page)).toBe(0);
     }
     // The recipient's own map is drawn from its own vault only.
-    await navigate('Overview');
+    await navigate('Briefing');
     await expect(page.locator('.overview-map svg')).toHaveCount(0);
   } finally {
     await new Promise((resolve) => server.close(resolve));

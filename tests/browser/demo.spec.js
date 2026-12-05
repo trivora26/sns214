@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { openPage } from './navigation.js';
 
 test('reviews a changed retry policy through the dashboard', async ({ page, browser, baseURL }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Simulate policy update' }).click();
   await expect(page.getByRole('heading', { name: 'Knowledge CI' })).toBeVisible();
   await expect(page.getByText('Production retry limit is five.', { exact: true })).toBeVisible();
@@ -19,7 +20,7 @@ test('reviews a changed retry policy through the dashboard', async ({ page, brow
   await page.getByRole('button', { name: 'Approve and apply' }).click();
   await page.getByRole('button', { name: 'Confirm approval' }).click();
   await expect(page.getByText('Approved guidance is now current.')).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('link', { name: 'Ask Nexus' }).click();
+  await openPage(page, 'Ask Nexus');
   await page.getByLabel('Your question').fill('What is the current production retry limit?');
   await page.getByRole('button', { name: 'Search evidence' }).click();
   await expect(page.getByText('Production retry limit is now two.', { exact: true })).toBeVisible();
@@ -48,8 +49,7 @@ test('reviews a changed retry policy through the dashboard', async ({ page, brow
 test('navigates the Radar on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('link', { name: 'ECHO Radar', exact: true }).click();
+  await openPage(page, 'ECHO Radar');
   await expect(page.getByRole('heading', { name: 'ECHO Radar' })).toBeVisible();
   await expect(page.getByText(/serialize token refresh/)).toBeVisible();
   await page.getByRole('button', { name: 'Useful', exact: true }).click();
@@ -75,7 +75,7 @@ test('uploads and reads a PDF source through the Library', async ({ page }) => {
   await expect(dialog).toContainText('TRIVORA 2026');
 });
 
-test('groups navigation and supports keyboard focus at a narrow viewport', async ({ page }) => {
+test('shows the primary destinations and supports keyboard focus at a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/#library');
   await page.getByRole('heading', { name: 'Knowledge Library' }).waitFor();
@@ -88,14 +88,19 @@ test('groups navigation and supports keyboard focus at a narrow viewport', async
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
   const navigation = page.getByRole('navigation', { name: 'Workspace navigation' });
-  for (const name of ['Memory', 'Intelligence', 'Governance']) {
-    await expect(navigation.getByRole('group', { name, exact: true })).toBeVisible();
-  }
+  // Legacy mode has no departmental sharing, so it shows no Sharing destination.
+  // Another test may have opened a Memory PR on the shared demo, so Memory may carry a count.
+  const memory = navigation.getByRole('link', { name: /^Memory( \d+ open reviews?)?$/ });
+  await expect(navigation.getByRole('link')).toHaveText(['Briefing', /^Memory( \d+ open reviews?)?$/, 'Discover'], { useInnerText: true });
+  await expect(memory).toHaveAttribute('aria-current', 'true');
+  await expect(memory).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await expect(menu).toBeFocused();
   await menu.click();
-  await navigation.getByRole('link', { name: 'Knowledge Library' }).click();
+  // Choosing the destination already shown closes the drawer and keeps the page.
+  await memory.click();
+  await expect(page).toHaveURL(/#library$/);
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });

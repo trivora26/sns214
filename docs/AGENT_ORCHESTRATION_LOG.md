@@ -61,3 +61,12 @@ The three prosecutors and the coordinator run the same model, so they may share 
 | `9d390c22-29c0-4bf6-a129-1e2fce88c61a` | Redesign wave 1, sole writer | claudeAgent · claude-opus-5-5, effort medium | `claude-opus-5-5` | Completed; accepted after coordinator rerun |
 
 Opus is now an implementer for the redesign, so its review of that work would not be independent. Any independent review of wave 1 must come from another model.
+
+### Release night, December 5, 2026
+
+| Task ID | Role | Requested | Executed | State |
+| --- | --- | --- | --- | --- |
+| `24a0b242-0d5f-402e-885a-768a98729530` | Phone layout | claudeAgent · claude-opus-5-5, medium | Not checked | Completed; rerun by coordinator |
+| `28b37e43-b2e1-4cfb-8377-17da58b86c6c` | Four-destination navigation | claudeAgent · claude-opus-5-5, medium | `claude-opus-5-5` | Completed; rerun by coordinator |
+
+Coordinator (Claude Sonnet 5.5) wrote the seed script, the demonstration script and the plan. The owner's 2.0 directive names Antigravity for navigation; the coordinator used Opus under the owner's earlier instruction that Opus do redesign work. Codex, Antigravity and DeepSeek were not used tonight.

@@ -1,5 +1,7 @@
 # The Day Your Organization Forgot
 
+> The current demonstration of the hosted site is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md). The walkthroughs below are older and use the previous menu names.
+
 **Neural Nexus — Living Organizational Memory**
 
 Start a clean synthetic workspace. Use the [hosted demo](https://br-autumn-thunder-bdpl1n7y-nexusapp.compute.c-8.us-east-2.aws.neon.tech/) only after the cross-instance acceptance check passes for the deployment you plan to present. For this audited baseline, run the [local demo](../README.md#run-locally) for the full live walkthrough and show the deployed endpoint at the end. Use synthetic data throughout. The fixture is created by `demo()` in `src/domain.js`.

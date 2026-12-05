@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test, expect } from '@playwright/test';
+import { openPage } from './navigation.js';
 import { createApp } from '../../src/server.js';
 import { createPrismStore } from '../../src/prism-store.js';
 
@@ -120,8 +121,7 @@ test('phone sharing page puts the next task first, stays bounded and opens every
     expect(await smallTargets(page)).toEqual([]);
 
     // The overview lists four unlinked titles and puts the other seven behind a toggle.
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('link', { name: 'Overview', exact: true }).click();
+    await openPage(page, 'Briefing');
     const chips = page.locator('.overview-map .map-chips li');
     await expect(chips).toHaveCount(11);
     expect(await chips.evaluateAll((items) => items.filter((item) => item.checkVisibility()).length)).toBe(4);
@@ -131,7 +131,7 @@ test('phone sharing page puts the next task first, stays bounded and opens every
 
     // At desktop width nothing is folded and no toggle is shown.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole('link', { name: 'Privacy Control Center', exact: true }).click();
+    await openPage(page, 'Sharing');
     await expect(pending.getByText('Proposed by')).toBeVisible();
     await expect(page.locator('.boundary-section .bstep').first()).toBeVisible();
     await expect(page.getByLabel('Recipient department')).toBeVisible();
@@ -171,7 +171,7 @@ for (const width of widths) {
   test(`legacy pages, drawer and dialogs do not overflow at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 664 });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Intelligence overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
     await page.getByRole('button', { name: 'Simulate policy update' }).click();
     await expect(page.getByRole('heading', { name: 'Knowledge CI' })).toBeVisible();
     for (const hash of ['overview', 'library', 'ask', 'decisions', 'timeline', 'radar', 'ci', 'preflight', 'reviews']) {
@@ -195,7 +195,7 @@ for (const width of widths) {
   });
 }
 
-test('phone drawer fits every group, Library results are on the first screen and filters wait behind "Filters"', async ({ page }) => {
+test('phone drawer fits every destination, Library results are on the first screen and filters wait behind "Filters"', async ({ page }) => {
   await page.setViewportSize(phone);
   await page.goto('/#library');
   await expect(page.getByRole('heading', { name: 'Knowledge Library' })).toBeVisible();
@@ -218,7 +218,9 @@ test('phone drawer fits every group, Library results are on the first screen and
   const menu = page.getByRole('button', { name: 'Menu', exact: true });
   await menu.click();
   const navigation = page.getByRole('navigation', { name: 'Workspace navigation' });
-  await expect(navigation.getByRole('link', { name: 'Memory PR' })).toBeInViewport({ ratio: 1 });
+  // Memory PR now sits under the Memory destination, whose open count stays visible here.
+  await expect(navigation.getByRole('link', { name: /^Memory( \d+ open reviews?)?$/ })).toBeInViewport({ ratio: 1 });
+  await expect(navigation.getByRole('link', { name: 'Discover', exact: true })).toBeInViewport({ ratio: 1 });
   const heights = await navigation.getByRole('link').evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height));
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
   await page.keyboard.press('Escape');
