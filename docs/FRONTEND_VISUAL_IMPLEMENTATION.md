@@ -123,3 +123,60 @@ New tests (`tests/browser/visual.spec.js`): map with 0 sources, map with 0 links
 ## Coordinator note on the captures
 
 The captures in `docs/screenshots/visual-redesign/after/` were retaken by the coordinator with reduced motion, so that drawing animations are complete. Earlier captures taken mid-animation showed some edges missing.
+
+## Mobile pass (below 768 px)
+
+December 5, 2026. Design sub-agent: Claude Opus 5.5. Not committed, pushed or deployed. Every rule sits in one `@media (max-width: 767px)` block at the end of `src/style.css`, plus a `@media (min-width: 768px)` safe-area rule whose insets are zero on desktop. At 1440 px the before and after captures of overview, role selection and all three sharing views have the same heights, and the only pixel differences are the run-time timestamps. Tablets at 768 px and wider use the same rules as before.
+
+**Folds.** `foldToggle()` in `ui.js` adds a button (`data-fold`, `aria-expanded`) to a `.fold` container. Below 768 px the container's `.fold-body` parts stay hidden until someone presses the button. At 768 px and wider the button has `display: none` and every part shows, so no JavaScript has to react to resizing. When a toggle repeats on a page, it gets a unique `aria-label`. A live release refresh carries open folds over to the new markup (`carryFolds`). These parts are folded on phones:
+- the three facts of every empty state ("Why it is empty")
+- the boundary explanation on the sharing page ("How sharing works")
+- six of the nine metadata fields on each release card ("Release details"). Version, recipient, expiry, package fields, reason and actions stay visible.
+- the release form for reviewers ("Open the release form"). For contributors the form stays open and first, because that is their task.
+- unlinked map titles after the first four ("Show all N")
+- non-search filters in Library and Timeline ("Filters", with an "N active" count)
+
+**Other phone changes.**
+- Type scale: display 26 px, h2 19 px, h3 16 px. Serif page subtitles are 15 px.
+- Header: a two-row bar of 75 px. The first row holds Menu, the identity (one line with an ellipsis, role below) and icon-only Add source and Sign out buttons. Their names come from visually hidden text, so they are unchanged. The second row shows the workspace and department.
+- Role rows: the number, the title and Continue on one line, then the department and the description.
+- Drawer: every group fits 664 px and links stay 44 px.
+- Paired short fields in the release form.
+- Tighter records, sections and dialogs.
+- Safe-area insets through `viewport-fit=cover`.
+
+**Measured at 390 × 664 with synthetic data** (captures in `docs/screenshots/mobile-pass/{before,after}/`, regenerate with `CAPTURE=after npx playwright test -c scripts/mobile-capture/playwright.config.js`):
+
+| Page | Before (px) | After (px) |
+| --- | --- | --- |
+| Role selection (first / last Continue bottom) | 1724 (632 / 1002) | 1334 (343 / 606) |
+| Header | 116 (legacy), 136 (PRISM) | 75 |
+| Sharing, reviewer (2 releases) | 4784 | 2259 |
+| Sharing, contributor | 4732 | 2815 |
+| Sharing, reader | 3008 | 1524 |
+| Overview, contributor (11 unlinked) | 2307 | 1837 |
+| Overview, legacy with pending change | 2838 | 2517 |
+| Library, legacy / 11 sources | 2371 / 3296 | 1902 / 2720 |
+| Knowledge CI / Memory PR | 2815 / 2864 | 2592 / 2619 |
+| Ask / Timeline / Radar / Preflight / Decision DNA | 1842 / 1862 / 1460 / 2164 / 1058 | 1709 / 1592 / 1278 / 1859 / 762 |
+
+The live sharing page measured 9435 px with more releases. The seeded capture has two releases, so the absolute numbers differ, but each card is now about 45 % shorter.
+
+**Tests.** `tests/browser/mobile.spec.js` (9 tests) checks these phone targets:
+- the first role action ends at least 120 px above the bottom of the screen, and all three end within 1.3 screens
+- the header is no taller than 84 px, with the name on one line
+- the first Library record starts on the first screen
+- the reviewer sharing page is no taller than 2600 px with seeded data
+- every fold opens with Enter or Space and shows its content
+- at 1440 px no toggle is shown and folded content is visible
+- 44 px targets and 16 px inputs
+- no overflow at 320, 390 and 430 px on all pages, the drawer and dialogs
+
+The existing boundary test in `visual.spec.js` now opens the fold below 768 px and asserts that each step is visible, not only that the steps exist.
+
+**Not done.**
+- Release cards still list package fields in a two-column grid. A denser key-value line would save another 80 px per card.
+- The narrow lineage drawing is unchanged. Its arrowheads touch the dashed boxes of indented nodes.
+- Timeline events keep their full timestamps, which wrap to a second line.
+- No real-device check (iOS Safari or Android Chrome). Safe-area insets were verified only as zero in Chromium.
+- The live vault (11 unlinked records, more releases) was not captured. Do not write to production.

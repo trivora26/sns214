@@ -218,6 +218,12 @@ test('role selection and sharing carry the boundary illustration without overflo
       await page.getByRole('button', { name: 'Continue as Production Planner' }).click();
       await expect(page.getByRole('heading', { name: 'Privacy Control Center' })).toBeVisible();
       await expect(page.locator('.boundary-section figure.boundary-figure .bstep')).toHaveCount(4);
+      // Below 768 px the explanation is one tap away; it must open, not just exist.
+      if (width < 768) {
+        await expect(page.locator('.boundary-section .bstep').first()).toBeHidden();
+        await page.getByRole('button', { name: 'How sharing works' }).click();
+      }
+      for (const step of await page.locator('.boundary-section .bstep').all()) await expect(step).toBeVisible();
       await expect(page.getByText('No released packages available.')).toBeVisible();
       expect(await scrollWidth(page)).toBeLessThanOrEqual(width);
       expect(await noInlineStyle(page)).toBe(0);

@@ -1,4 +1,4 @@
-import { esc, icon, status, statusTone, statusGlyph, tag, dept, deptName, time, notice, empty, inspector, cap } from './ui.js';
+import { esc, icon, status, statusTone, statusGlyph, tag, dept, deptName, time, notice, empty, inspector, cap, foldToggle } from './ui.js';
 import { boundaryArt } from './art.js';
 
 const fieldLabels = { component: 'Component', delayDays: 'Delay (days)', scheduleImpact: 'Schedule impact', mitigation: 'Mitigation' };
@@ -84,23 +84,26 @@ function outgoingCard(item, sources, actor, vault) {
     item.closedBy ? `<p>Closed by ${esc(item.closedBy)} · ${time(item.closedAt)}</p>` : '',
     s === 'invalidated' ? '<p>The source version changed or is no longer usable.</p>' : '',
   ].join('');
-  return `<article class="release">
+  // On phones the record keeps version, recipient and expiry in view; the rest of
+  // its metadata sits behind "Release details" (see foldToggle in ui.js).
+  return `<article class="release fold">
     <h3>${esc(title)} → ${esc(item.recipientDepartment)}</h3>
     <p class="release-state status status-${statusTone(s)}">${icon(statusGlyph(s))}${esc(s)} · ${esc(item.purpose)}</p>
     ${warnings.join('')}
     <dl class="release-grid">
-      <div><dt>Source department</dt><dd>${dept(item.ownerDepartment)}</dd></div>
+      <div class="fold-body"><dt>Source department</dt><dd>${dept(item.ownerDepartment)}</dd></div>
       <div><dt>Source version</dt><dd>${draftedVersion?.number != null ? `v${esc(draftedVersion.number)}` : 'Not available'}</dd></div>
       <div><dt>Recipient</dt><dd>${dept(item.recipientDepartment)}</dd></div>
-      <div><dt>Purpose</dt><dd>${esc(item.purpose)}</dd></div>
-      <div><dt>Proposed by</dt><dd>${esc(item.proposedBy)}</dd></div>
-      <div><dt>Proposed</dt><dd>${time(item.proposedAt)}</dd></div>
-      <div><dt>Reviewer</dt><dd>${esc(item.reviewedBy ?? (item.status === 'pending' ? 'Not yet reviewed' : 'Not reviewed'))}</dd></div>
-      <div><dt>Reviewed</dt><dd>${time(item.reviewedAt)}</dd></div>
+      <div class="fold-body"><dt>Purpose</dt><dd>${esc(item.purpose)}</dd></div>
+      <div class="fold-body"><dt>Proposed by</dt><dd>${esc(item.proposedBy)}</dd></div>
+      <div class="fold-body"><dt>Proposed</dt><dd>${time(item.proposedAt)}</dd></div>
+      <div class="fold-body"><dt>Reviewer</dt><dd>${esc(item.reviewedBy ?? (item.status === 'pending' ? 'Not yet reviewed' : 'Not reviewed'))}</dd></div>
+      <div class="fold-body"><dt>Reviewed</dt><dd>${time(item.reviewedAt)}</dd></div>
       <div><dt>Expires</dt><dd>${time(item.expiresAt)}</dd></div>
     </dl>
     ${packageFields(item.fields)}
     ${extra}
+    ${foldToggle('Release details', `${title} to ${deptName(item.recipientDepartment)}, ${s}`)}
     <div class="row-actions"><button class="button quiet" data-action="evidence:${esc(item.sourceId)}:${esc(item.versionId)}">${icon('book-open')}Open source evidence</button>${actions.map(([action, label, css]) => `<button type="button" class="${css}" data-prism-action="${action}:${esc(item.id)}">${esc(label)}</button>`).join('')}</div>
     ${inspector([['Release ID', item.id], ['Package ID', item.packageId], ['Source version ID', item.versionId], ['Source version SHA-256', item.versionHash]])}
   </article>`;
@@ -155,7 +158,10 @@ function discoveriesSection(discoveries) {
 function proposeSection(actor, sources, departments, components) {
   return `<section class="section-block"><h2>Propose a release</h2>
     ${actor?.role === 'reader' ? '<p>This account can view approved packages.</p>'
-      : sources.length ? proposal(sources, departments.filter((department) => department !== actor?.department), components)
+      : sources.length ? (actor?.role === 'reviewer'
+        // A reviewer's next task is the queue above; on phones the form waits behind a toggle.
+        ? `<div class="fold propose-fold">${foldToggle('Open the release form')}<div class="fold-body">${proposal(sources, departments.filter((department) => department !== actor?.department), components)}</div></div>`
+        : proposal(sources, departments.filter((department) => department !== actor?.department), components))
         : empty('No private sources in your vault', {
           purpose: 'Release proposals start from a private source in your department.',
           reason: 'Your vault does not hold any source records yet.',
@@ -197,8 +203,9 @@ export function renderPrism({ actor, state = {}, vault }) {
   return `<section class="prism-ui">
     <div class="page-heading"><div><h1>Privacy Control Center</h1><p>Release specific delivery facts while original sources stay in your department.</p></div><button class="button" data-action="refresh-prism">Refresh sharing</button></div>
     <div class="prism-context">${dept(actor?.department)}<span class="meta">${esc(actor?.role === 'reader' ? 'You read facts other departments approve for you.' : 'You manage what leaves this department.')}</span></div>
-    <section class="section-block boundary-section"><h2>What stays private and what is shared</h2>
-      ${boundaryArt({ tone: 'light' })}
+    <section class="section-block boundary-section fold"><h2>What stays private and what is shared</h2>
+      ${foldToggle('How sharing works')}
+      <div class="fold-body boundary-body">${boundaryArt({ tone: 'light' })}</div>
       <p class="hint">Revoking stops future access. It cannot recall what someone already read or copied.</p>
     </section>
     ${order.map((key) => sections[key]).join('')}

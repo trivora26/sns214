@@ -1,7 +1,7 @@
 import './style.css';
 import { renderPrism, packageFields } from './prism-ui.js';
 import benchmark from '../bench/results/summary.json';
-import { icon, esc, cap, status, tag, dept, deptName, time, notice, empty, inspector } from './ui.js';
+import { icon, esc, cap, status, tag, dept, deptName, time, notice, empty, inspector, foldToggle } from './ui.js';
 import { boundaryArt, knowledgeMapArt, lineageArt, markChangedWords } from './art.js';
 
 const overviewLink = ['overview', 'Overview', 'layout-dashboard'];
@@ -483,13 +483,14 @@ function library(decisions = false) {
   const statuses = distinct(items.map((item) => rowStatus(item)));
   return `${heading(title, subtitle)}
   <div class="page">
-    <section class="section-block filters-bar">
+    <section class="section-block filters-bar fold">
       <div class="filters">
         <div class="field"><label for="filter-q">Find a source</label><input id="filter-q" type="search" data-filter="q"></div>
-        ${decisions ? '' : `<div class="field"><label for="filter-kind">Filter by kind</label><select id="filter-kind" data-filter="kind"><option value="">All</option>${kinds.map((kind) => `<option value="${esc(kind)}">${esc(cap(kind))}</option>`).join('')}</select></div>`}
-        <div class="field"><label for="filter-project">Filter by project</label><select id="filter-project" data-filter="project"><option value="">All</option>${projects.map((project) => `<option value="${esc(project)}">${esc(project)}</option>`).join('')}</select></div>
-        <div class="field"><label for="filter-status">Filter by status</label><select id="filter-status" data-filter="status"><option value="">All</option>${statuses.map((value) => `<option value="${esc(value)}">${esc(value)}</option>`).join('')}</select></div>
+        ${decisions ? '' : `<div class="field fold-body"><label for="filter-kind">Filter by kind</label><select id="filter-kind" data-filter="kind"><option value="">All</option>${kinds.map((kind) => `<option value="${esc(kind)}">${esc(cap(kind))}</option>`).join('')}</select></div>`}
+        <div class="field fold-body"><label for="filter-project">Filter by project</label><select id="filter-project" data-filter="project"><option value="">All</option>${projects.map((project) => `<option value="${esc(project)}">${esc(project)}</option>`).join('')}</select></div>
+        <div class="field fold-body"><label for="filter-status">Filter by status</label><select id="filter-status" data-filter="status"><option value="">All</option>${statuses.map((value) => `<option value="${esc(value)}">${esc(value)}</option>`).join('')}</select></div>
       </div>
+      ${foldToggle('Filters')}
       <p class="meta" role="status" data-count>Showing ${items.length} of ${items.length}</p>
       <div class="empty" data-none hidden><strong>No sources match these filters.</strong> <button class="button" data-action="clear-filters">Clear filters</button></div>
     </section>
@@ -880,11 +881,12 @@ function timelineView() {
   return `${heading('Knowledge Timeline', 'Recorded activity, newest first.')}
   <div class="page">
     <p class="hint">Times show when Neural Nexus recorded each event. The data has no separate effective date.</p>
-    ${state.events.length ? `<section class="section-block filters-bar">
+    ${state.events.length ? `<section class="section-block filters-bar fold">
+      ${foldToggle('Filters')}
       <div class="filters">
-        <div class="field"><label for="filter-category">Filter by activity</label><select id="filter-category" data-filter="category"><option value="">All</option>${categories.map((category) => `<option value="${esc(category)}">${esc(CATEGORY_LABELS[category] ?? cap(category))}</option>`).join('')}</select></div>
-        <div class="field"><label for="filter-record">Filter by record</label><select id="filter-record" data-filter="record"><option value="">All</option>${records.map((record) => `<option value="${esc(record)}">${esc(record)}</option>`).join('')}</select></div>
-        <div class="field"><label for="filter-person">Filter by person</label><select id="filter-person" data-filter="person"><option value="">All</option>${people.map((person) => `<option value="${esc(person)}">${esc(person)}</option>`).join('')}</select></div>
+        <div class="field fold-body"><label for="filter-category">Filter by activity</label><select id="filter-category" data-filter="category"><option value="">All</option>${categories.map((category) => `<option value="${esc(category)}">${esc(CATEGORY_LABELS[category] ?? cap(category))}</option>`).join('')}</select></div>
+        <div class="field fold-body"><label for="filter-record">Filter by record</label><select id="filter-record" data-filter="record"><option value="">All</option>${records.map((record) => `<option value="${esc(record)}">${esc(record)}</option>`).join('')}</select></div>
+        <div class="field fold-body"><label for="filter-person">Filter by person</label><select id="filter-person" data-filter="person"><option value="">All</option>${people.map((person) => `<option value="${esc(person)}">${esc(person)}</option>`).join('')}</select></div>
       </div>
       <p class="meta" role="status" data-count>Showing ${state.events.length} of ${state.events.length}</p>
       <div class="empty" data-none hidden><strong>No events match these filters.</strong> <button class="button" data-action="clear-filters">Clear filters</button></div>
@@ -938,11 +940,11 @@ function render() {
     ${mobileOpen ? '<button class="mobile-backdrop" data-action="menu" tabindex="-1" aria-label="Close menu"></button>' : ''}
     <div class="content">
       <header class="topbar">
-        <button class="button mobile-menu" data-action="menu" aria-controls="workspace-sidebar" aria-expanded="${mobileOpen}">${icon('menu')}Menu</button>
+        <button class="button mobile-menu" data-action="menu" aria-controls="workspace-sidebar" aria-expanded="${mobileOpen}">${icon('menu')}<span class="label-text">Menu</span></button>
         <div class="context"><span>${workspaceLabel()}</span>${state.department ? dept(state.department) : ''}</div>
-        ${canWrite() ? button('Add source', page === 'decisions' ? 'ingest-decision' : 'ingest', 'plus', 'topbar-add') : ''}
+        ${canWrite() ? `<button class="button topbar-add" data-action="${page === 'decisions' ? 'ingest-decision' : 'ingest'}">${icon('plus')}<span class="label-text">Add source</span></button>` : ''}
         <div class="identity"><strong>${esc(state.identityTitle ?? state.actor)}</strong><span>${esc(ROLE_LABELS[state.role] ?? state.role)}</span></div>
-        ${state.demo ? '' : `<button class="button quiet signout" data-action="logout">${icon('log-out')}<span>Sign out${state.session ? '<span class="signout-extra"> · switch identity</span>' : ''}</span></button>`}
+        ${state.demo ? '' : `<button class="button quiet signout" data-action="logout">${icon('log-out')}<span class="label-text">Sign out${state.session ? '<span class="signout-extra"> · switch identity</span>' : ''}</span></button>`}
       </header>
       <main id="main" tabindex="-1" ${mobileOpen ? 'inert' : ''}>${views[page]()}</main>
       <footer><span>Neural Nexus</span><span>TRIVORA · Project Echo</span></footer>
@@ -973,6 +975,7 @@ async function loadPrism(identity = session, refresh = false) {
       for (const update of template.content.querySelectorAll('[data-live-release]')) {
         const current = target.querySelector(`[data-live-release="${update.dataset.liveRelease}"]`);
         // Keep keyboard focus when neither the release nor the recommendation changed.
+        if (current) carryFolds(current, update);
         if (current && current.innerHTML !== update.innerHTML) current.replaceWith(update);
       }
     }
@@ -1221,6 +1224,27 @@ function applyFilters() {
   if (count) count.textContent = `Showing ${shown} of ${rows.length}`;
   const none = root.querySelector('[data-none]');
   if (none) none.hidden = shown > 0;
+  const folded = values.filter(([key, value]) => key !== 'q' && value).length;
+  const badge = root.querySelector('.filters-bar .fold-count');
+  if (badge) badge.textContent = folded ? ` · ${folded} active` : '';
+}
+
+function toggleFold(control) {
+  const container = control.closest('.fold');
+  if (!container) return;
+  const open = !container.classList.contains('is-open');
+  container.classList.toggle('is-open', open);
+  control.setAttribute('aria-expanded', String(open));
+}
+
+// A live refresh re-renders a section; keep any phone fold the reader opened.
+function carryFolds(from, to) {
+  const before = [...from.querySelectorAll('.fold')];
+  [...to.querySelectorAll('.fold')].forEach((container, index) => {
+    if (!before[index]?.classList.contains('is-open')) return;
+    container.classList.add('is-open');
+    container.querySelector(':scope > .fold-toggle')?.setAttribute('aria-expanded', 'true');
+  });
 }
 
 async function act(target, identity) {
@@ -1369,6 +1393,11 @@ document.addEventListener('click', async (event) => {
   if (mobileOpen && event.target.closest('nav [aria-current="page"]')) {
     event.preventDefault();
     toggleMenu();
+    return;
+  }
+  const fold = event.target.closest('button[data-fold]');
+  if (fold) {
+    toggleFold(fold);
     return;
   }
   const back = event.target.closest('button[data-confirm-back]');

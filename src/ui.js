@@ -104,6 +104,11 @@ export const formatDate = (at) => {
     : new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(value);
 };
 export const time = (at) => formatDate(at) === 'Not recorded' ? 'Not recorded' : `<time datetime="${esc(at)}">${esc(formatDate(at))}</time>`;
+// Phone fold: below 768 px a container marked .fold hides its .fold-body parts
+// until the toggle is pressed. At 768 px and wider the toggle is hidden and every
+// part shows, so wide layouts are unchanged and no resize handling is needed.
+// `context` keeps repeated toggles uniquely named for assistive technology.
+export const foldToggle = (label, context = '') => `<button type="button" class="button quiet fold-toggle" data-fold aria-expanded="false"${context ? ` aria-label="${esc(`${label}: ${context}`)}"` : ''}>${icon('chevron-right')}<span>${esc(label)}</span><span class="fold-count"></span></button>`;
 export const notice = (tone, title, text) => `<div class="notice notice-${tone}">${icon(tone === 'info' ? 'info' : 'triangle-alert')}<div><strong>${esc(title)}</strong><p>${esc(text)}</p></div></div>`;
 // One empty-state component: what the area is for, why it is empty, what fills
 // it and what happens next. Callers pass only actions the current role may use.
@@ -113,10 +118,10 @@ export const empty = (title, detail = '', options = {}) => {
   const facts = [['Why it is empty', reason], ['What fills it', nextAction], ['What happens next', outcome]].filter(([, value]) => value);
   return `<div class="empty empty-structured">
     ${emptyWorkflowArt()}
-    <div class="empty-copy">
+    <div class="empty-copy${facts.length ? ' fold' : ''}">
       <strong class="empty-title">${esc(title)}</strong>
       ${purpose ? `<p class="empty-purpose">${esc(purpose)}</p>` : ''}
-      ${facts.length ? `<dl class="empty-facts">${facts.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>` : ''}
+      ${facts.length ? `${foldToggle('Why it is empty', title)}<dl class="empty-facts fold-body">${facts.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>` : ''}
       ${actionHtml ? `<div class="row-actions">${actionHtml}</div>` : ''}
     </div>
   </div>`;

@@ -3,6 +3,7 @@
 // and data: images. Every string that reaches markup goes through esc().
 // Drawings take their data from the caller's own vault state only; nothing here
 // caches identity-specific values between renders.
+import { foldToggle } from './ui.js';
 
 const esc = (text = '') => String(text ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -271,13 +272,17 @@ export function knowledgeMapArt(state = {}) {
   const shownLine = model.omitted
     ? `Showing ${model.shown.length} of ${model.total} sources; ${model.omitted} omitted, pending and affected records first.`
     : `All ${plural(model.total, 'source')} in this vault are shown.`;
-  const titles = (list) => list.map((entry) => `<li>${esc(entry.title)}</li>`).join('');
+  // Phones show the first few titles; the rest wait behind a toggle (foldToggle in ui.js).
+  const phoneChips = 4;
+  const titles = (list) => list.map((entry, index) => `<li${index >= phoneChips ? ' class="fold-body"' : ''}>${esc(entry.title)}</li>`).join('');
+  const more = (list) => (list.length > phoneChips ? foldToggle(`Show all ${list.length}`, `${list.length} sources not linked`) : '');
   if (!model.edges.length) {
-    return `<div class="map map-nolinks" data-map="nolinks">
+    return `<div class="map map-nolinks fold" data-map="nolinks">
       <p class="map-summary">No dependency links are recorded between ${model.total === 1 ? 'the source' : `these ${plural(model.total, 'source')}`} yet, so there is nothing to draw.</p>
       <p class="map-sub">Link a source to the evidence it relies on when you add it, and Knowledge CI can trace what a change reaches.</p>
       <ul class="map-chips">${titles(model.unlinked)}</ul>
-      <p class="map-sub">${esc(shownLine)}</p>
+      ${more(model.unlinked)}
+      <p class="map-sub${model.unlinked.length > phoneChips ? ' fold-body' : ''}">${esc(shownLine)}</p>
     </div>`;
   }
   const byId = new Map(model.shown.map((entry) => [entry.id, entry]));
@@ -319,7 +324,7 @@ export function knowledgeMapArt(state = {}) {
       <p class="map-list-head">${esc(plural(model.linked.length, 'linked record'))}, dependency first</p>
       <ul>${listRows}</ul>
     </div>
-    ${model.unlinked.length ? `<div class="map-unlinked"><p class="map-sub">Not linked to anything (${model.unlinked.length}):</p><ul class="map-chips">${titles(model.unlinked)}</ul></div>` : ''}
+    ${model.unlinked.length ? `<div class="map-unlinked fold"><p class="map-sub">Not linked to anything (${model.unlinked.length}):</p><ul class="map-chips">${titles(model.unlinked)}</ul>${more(model.unlinked)}</div>` : ''}
     <p class="map-sub map-count">${esc(shownLine)}</p>
   </div>`;
 }
