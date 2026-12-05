@@ -1,5 +1,6 @@
 import './style.css';
 import { renderPrism, packageFields, ownerTrack, recipientTrack, trackState } from './prism-ui.js';
+import { renderCourtView, mountCourt, resetCourtState, isCourtHash, handleCourtClick, handleCourtSubmit } from './court-ui.js';
 import benchmark from '../bench/results/summary.json';
 import { icon, esc, cap, status, tag, dept, deptName, time, notice, empty, inspector, foldToggle } from './ui.js';
 import { boundaryArt, knowledgeMapArt, lineageArt, lineageModel, markChangedWords, changedWordSnippet } from './art.js';
@@ -17,8 +18,10 @@ const sections = [
 ];
 // Sharing exists only in PRISM mode; legacy mode shows no destination that leads nowhere.
 const sharingLink = ['prism', 'Sharing', 'share-2'];
+const courtLink = ['court', 'Court', 'landmark'];
 const pageNames = () => [['overview', 'Briefing'], ...sections.flatMap(([, , entries]) => entries),
-  ...(state?.prism ? [['prism', 'Privacy Control Center']] : [])];
+  ...(state?.prism ? [['prism', 'Privacy Control Center']] : []),
+  ...(state?.court?.available ? [['court', 'Nexus Court']] : [])];
 const sectionOf = (page) => sections.find(([, , entries]) => entries.some(([id]) => id === page));
 const deliveryPurpose = 'delivery-planning';
 const root = document.querySelector('#app');
@@ -46,7 +49,9 @@ let releaseRefresh;
 let prismRead = 0;
 const releasedQuestionsShown = new Set();
 const normalizeQuestion = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-const selectedPage = () => pageNames().some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+const selectedPage = () => (state?.court?.available && isCourtHash())
+  ? 'court'
+  : (pageNames().some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
 const source = (id) => state.sources.find((entry) => entry.id === id);
 const version = (item, id = item?.current) => item?.versions.find((entry) => entry.id === id);
 const pending = () => state.changes.filter((entry) => entry.status === 'review required');
@@ -69,6 +74,7 @@ function switchIdentity(next) {
   session.abort();
   session = new AbortController();
   invalidateEvidence();
+  resetCourtState();
   askedReleased = false;
   mapOpen = false;
   proposeOpen = false;
@@ -1031,6 +1037,7 @@ function render() {
     overview, library: () => library(), ask: askView, decisions: () => library(true),
     radar: radarView, ci: () => changesView(false), reviews: () => changesView(true), preflight,
     prism: () => `<div id="prism-workspace">${prismSkeleton()}</div>`,
+    court: () => renderCourtView(state, location.hash),
     timeline: timelineView,
   };
   const whenOpen = icon('panel-left-close').replace('class="icon"', 'class="icon when-open"');
@@ -1039,7 +1046,7 @@ function render() {
     <aside id="workspace-sidebar" class="sidebar ${mobileOpen ? 'mobile-open' : ''}">
       <button class="button quiet icon-only drawer-close" data-action="menu" aria-label="Close menu">${icon('x')}</button>
       <a href="#overview" class="brand"><span class="brand-mark">${icon('network')}</span><span class="brand-name">Neural Nexus<small>Living Organizational Memory</small></span></a>
-      <nav aria-label="Workspace navigation">${primaryLink(briefingLink)}${sections.map(sectionLink).join('')}${state.prism ? primaryLink(sharingLink) : ''}</nav>
+      <nav aria-label="Workspace navigation">${primaryLink(briefingLink)}${sections.map(sectionLink).join('')}${state.prism ? primaryLink(sharingLink) : ''}${state.court?.available ? primaryLink(courtLink) : ''}</nav>
       <button class="button quiet sidebar-collapse" data-action="collapse" aria-controls="workspace-sidebar" aria-expanded="${!sidebarCollapsed}">${whenOpen}${whenClosed}<span class="nav-text">${sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span></button>
     </aside>
     ${mobileOpen ? '<button class="mobile-backdrop" data-action="menu" tabindex="-1" aria-label="Close menu"></button>' : ''}
@@ -1057,6 +1064,7 @@ function render() {
   </div>`;
   revealCurrentTab();
   if (page === 'prism') void loadPrism();
+  if (page === 'court') void mountCourt({ state, hash: location.hash, api, identity: session });
 }
 
 // On a narrow screen the tab row scrolls sideways; bring the current tab into view
@@ -1496,6 +1504,7 @@ async function act(target, identity) {
       await api('demo/reset', { method: 'POST', identity });
       identity.signal.throwIfAborted();
       invalidateEvidence();
+      resetCourtState();
       askedReleased = false;
       releasedQuestionsShown.clear();
       selectedChange = undefined;
@@ -1519,7 +1528,7 @@ document.addEventListener('click', async (event) => {
     return;
   }
   // Choosing the page already shown only closes the drawer.
-  if (mobileOpen && event.target.closest('.sidebar nav a')?.getAttribute('href') === '#' + selectedPage()) {
+  if (mobileOpen && event.target.closest('.sidebar nav a')?.getAttribute('href') === (location.hash || '#overview')) {
     event.preventDefault();
     toggleMenu();
     return;
@@ -1568,6 +1577,19 @@ document.addEventListener('click', async (event) => {
     }
     return;
   }
+  const courtAction = event.target.closest('button[data-court-action]');
+  if (courtAction) {
+    const identity = session;
+    courtAction.disabled = true;
+    try {
+      await handleCourtClick(courtAction, { state, api, notify, identity });
+    } catch (error) {
+      if (!identity.signal.aborted && error.name !== 'AbortError') notify(error.message, true);
+    } finally {
+      courtAction.disabled = false;
+    }
+    return;
+  }
   const target = event.target.closest('button[data-action]');
   if (!target) return;
   const identity = session;
@@ -1604,6 +1626,12 @@ document.addEventListener('input', (event) => {
 });
 
 document.addEventListener('submit', async (event) => {
+  const courtForm = event.target.closest('form[data-court-form]');
+  if (courtForm) {
+    event.preventDefault();
+    await handleCourtSubmit(courtForm, { state, api, notify, navigate, identity: session });
+    return;
+  }
   const form = event.target.closest('form[data-form], form[data-prism]');
   if (!form) return;
   event.preventDefault();

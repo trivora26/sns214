@@ -33,7 +33,8 @@ try {
   if (prism.rowCount || process.argv.includes('--require-prism')) {
     await apply('003_prism.sql');
     await apply('004_prism_sessions.sql');
-    console.log('ECHO PRISM vault and projection schemas applied.');
+    await apply('005_court.sql');
+    console.log('ECHO PRISM vault, projection and court schemas applied.');
   }
 } finally {
   await client.end();
