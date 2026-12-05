@@ -294,7 +294,7 @@ function render() {
     timeline: () => `${heading('AUDIT HISTORY', 'Knowledge Timeline', 'Follow source versions, review decisions, and discovery feedback.')}${state.events.length ? `<section class="panel section"><ol class="events">${timelineRows(state.events)}</ol></section>` : empty('There is no recorded activity yet.')}`,
   };
   root.innerHTML = `<div class="layout"><aside id="workspace-sidebar" class="sidebar ${mobileOpen ? 'mobile-open' : ''}">
-    <a href="#overview" class="brand"><div class="brand-mark">${icon('network')}</div><span>Neural Nexus<small>ORGANIZATIONAL INTELLIGENCE</small></span></a>
+    <a href="#overview" class="brand"><div class="brand-mark">${icon('network')}</div><span>Neural Nexus<small>LIVING MEMORY</small></span></a>
     <nav aria-label="Workspace navigation">${navLink(overviewLink)}${navGroups.map(([name, entries]) => `<div class="nav-group" role="group" aria-label="${name}"><p class="nav-label">${name}</p>${entries.map(navLink).join('')}</div>`).join('')}</nav>
     <div class="side-foot"><div class="workspace-icon">${icon(state.demo ? 'sparkles' : 'shield-check')}</div><div><strong>${state.demo ? 'Demo workspace' : esc(state.actor)}</strong><small>${state.demo ? 'Synthetic data' : esc(state.role)}</small></div></div>
   </aside>${mobileOpen ? '<button class="mobile-backdrop" data-action="menu" tabindex="-1" aria-label="Close menu"></button>' : ''}
