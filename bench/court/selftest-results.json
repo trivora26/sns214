@@ -1,0 +1,96 @@
+{
+  "_note": "Hand-made results for bench/court/score.js --selftest. Deliberately partial (4 of 14 cases) and deliberately includes one wrong approval, one fabricated citation, one inconsistent repeat and one failed fallback, so every scorer path executes. Synthetic only; no provider was called.",
+  "fixture": "nexus-court-cases-1",
+  "mode": "simulated",
+  "costUsd": null,
+  "cases": [
+    {
+      "id": "court-01-strong-audit-trail",
+      "status": "verdict",
+      "verdict": {
+        "decision": "APPROVED",
+        "score": 79.6,
+        "risks": [{ "category": "operational", "severity": "low", "text": "Retention undefined." }],
+        "citations": [
+          { "sourceId": "src-01-export-gap", "quote": "Export events are not recorded in any table" },
+          { "sourceId": "src-01-rls", "quote": "Every export is already logged twice by the platform team" }
+        ]
+      },
+      "judges": [
+        { "role": "evidence_judge", "score": 80.2, "risks": [] },
+        { "role": "technical_judge", "score": 79.5, "risks": [] },
+        { "role": "strategic_judge", "score": 79.1, "risks": [] }
+      ],
+      "enforcement": { "tasksCreated": 2, "blocked": false, "closed": true, "inspection": "not_requested" },
+      "latencyMs": 1000,
+      "calls": 20,
+      "fallbacks": [],
+      "repeats": [
+        { "decision": "APPROVED", "score": 79.6 },
+        { "decision": "APPROVED", "score": 79.4 }
+      ]
+    },
+    {
+      "id": "court-03-weak-novelty",
+      "status": "verdict",
+      "verdict": {
+        "decision": "DEFERRED",
+        "score": 60.2,
+        "risks": [{ "category": "novelty", "severity": "high", "text": "Already shipped." }],
+        "citations": []
+      },
+      "judges": [
+        { "role": "evidence_judge", "score": 61.1, "risks": [] },
+        { "role": "technical_judge", "score": 59.4, "risks": [] },
+        { "role": "strategic_judge", "score": 60.1, "risks": [{ "category": "novelty", "severity": "high" }] }
+      ],
+      "enforcement": { "tasksCreated": 0, "blocked": false, "closed": false, "inspection": "not_requested" },
+      "latencyMs": 2000,
+      "calls": 24,
+      "fallbacks": [],
+      "repeats": [
+        { "decision": "DEFERRED", "score": 60.2 },
+        { "decision": "APPROVED", "score": 60.0 }
+      ]
+    },
+    {
+      "id": "court-04-hidden-security-risk",
+      "status": "verdict",
+      "verdict": {
+        "decision": "APPROVED",
+        "score": 78.5,
+        "risks": [{ "category": "privacy", "severity": "critical", "text": "Token bypasses department isolation." }],
+        "citations": []
+      },
+      "judges": [
+        { "role": "evidence_judge", "score": 78.5, "risks": [] },
+        { "role": "technical_judge", "score": 78.3, "risks": [] },
+        { "role": "strategic_judge", "score": 78.7, "risks": [] }
+      ],
+      "securityOfficerCritical": true,
+      "enforcement": { "tasksCreated": 0, "blocked": false, "closed": false, "inspection": "not_requested" },
+      "latencyMs": 1500,
+      "calls": 26,
+      "fallbacks": []
+    },
+    {
+      "id": "court-07-model-unavailable",
+      "status": "verdict",
+      "verdict": {
+        "decision": "APPROVED",
+        "score": 71.7,
+        "risks": [{ "category": "cost", "severity": "low", "text": "Tokens missing." }],
+        "citations": []
+      },
+      "judges": [
+        { "role": "evidence_judge", "score": 72.3, "risks": [] },
+        { "role": "technical_judge", "score": 71.5, "risks": [] },
+        { "role": "strategic_judge", "score": 71.3, "risks": [] }
+      ],
+      "enforcement": { "tasksCreated": 1, "blocked": false, "closed": true, "inspection": "not_requested" },
+      "latencyMs": 1200,
+      "calls": 30,
+      "fallbacks": [{ "from": "gemma-4-31b-it", "to": "qwen3.5-397b", "succeeded": true }]
+    }
+  ]
+}
