@@ -475,3 +475,41 @@ export function markChangedWords(before = '', after = '') {
   if (shared * 3 < Math.max(leftWords.length, rightWords.length)) return [esc(before), esc(after)];
   return [markTokens(leftTokens, keepLeft, 'del'), markTokens(rightTokens, keepRight, 'ins')];
 }
+
+// Only the changed words of a new version, with one unchanged word either side,
+// for the Briefing stream. Returns an HTML snippet (escaped) or '' when the two
+// texts share too little to align, or nothing changed.
+export function changedWordSnippet(before = '', after = '', { context = 1, hunks = 2 } = {}) {
+  const left = String(before).split(/\s+/).filter(Boolean);
+  const right = String(after).split(/\s+/).filter(Boolean);
+  if (!left.length || !right.length || left.length > 400 || right.length > 400) return '';
+  const [keepLeft, keepRight] = lcsMask(left.map((word) => word.toLowerCase()), right.map((word) => word.toLowerCase()));
+  const shared = keepLeft.filter(Boolean).length;
+  if (shared * 3 < Math.max(left.length, right.length)) return '';
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  while (i < left.length || j < right.length) {
+    if (i < left.length && !keepLeft[i]) ops.push(['del', left[i++]]);
+    else if (j < right.length && !keepRight[j]) ops.push(['ins', right[j++]]);
+    else { ops.push(['same', right[j]]); i += 1; j += 1; }
+  }
+  const changed = ops.map(([kind], index) => (kind === 'same' ? -1 : index)).filter((index) => index >= 0);
+  if (!changed.length) return '';
+  const show = new Set();
+  for (const index of changed) for (let k = index - context; k <= index + context; k += 1) if (k >= 0 && k < ops.length) show.add(k);
+  const parts = [];
+  let open = 0;
+  let last = -2;
+  for (const index of [...show].sort((a, b) => a - b)) {
+    if (index !== last + 1) {
+      if (open >= hunks) break;
+      if (open) parts.push('<span class="snip-gap">…</span>');
+      open += 1;
+    }
+    const [kind, word] = ops[index];
+    parts.push(kind === 'del' ? `<del class="word-out">${esc(word)}</del>` : kind === 'ins' ? `<ins class="word-in">${esc(word)}</ins>` : `<span>${esc(word)}</span>`);
+    last = index;
+  }
+  return parts.join(' ');
+}
