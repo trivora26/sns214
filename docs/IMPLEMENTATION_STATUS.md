@@ -1,0 +1,12 @@
+# Implementation ledger
+
+| ID | Phase | Owner | Status | Files | Verification | Review or blocker |
+| --- | --- | --- | --- | --- | --- | --- |
+| NX-01 | Audit and architecture | GPT-6.2 Sol | Complete | INITIAL_AUDIT.md, ARCHITECTURE.md | Workspace, brief, GitHub and Neon CLI audited | Claude Opus independent architecture review |
+| NX-02 | Neon | GPT-6.2 Sol | Complete | neon.ts, cloud/, db/ | Plan, deploy, live endpoint, Neon persistence and restricted-role RLS | Auth, Realtime and bucket were provisioned or present. Application wiring tracked below. |
+| NX-03 | Ingestion and retrieval | GPT-6.2 Sol | Complete | src/server.js, src/domain.js | Local tests for TXT, MD, DOCX, PDF, citations, follow-ups and tenant boundaries | Text-based extraction and scoped citations |
+| NX-04 | Knowledge CI and Memory PR | GPT-6.2 Sol | Complete | src/domain.js, src/store.js, tests/ | PostgreSQL and browser tests for approval, stale impact and history | Claude Opus provided architecture recommendations |
+| NX-05 | Radar, Decision DNA, Preflight and Timeline | GPT-6.2 Sol | Complete | src/main.js, src/domain.js | Radar browser test, preflight and linked source tests | Fixture demonstrates cross-project discovery |
+| NX-06 | Evaluation | GPT-6.2 Sol | Complete | bench/, EVALUATION.md | 30-question deterministic and local model runs | DeepSeek independent evaluation design |
+| NX-07 | Managed integrations | GPT-6.2 Sol | Pending | src/model.js, OPERATIONS.md | Hosted provider privacy gate tested with fixture | Managed Auth, Realtime, uploaded binary storage, GitHub connector, vector retrieval and reranking pending. Neon Gateway inference needs credits. |
+| NX-08 | Deployment and submission | GPT-6.2 Sol | Complete | README.md, DEMO.md, cloud/, .github/ | Local and live Chromium runs. Source pushed to the supplied private repository. | Public application serves a synthetic session. |

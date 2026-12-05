@@ -1,0 +1,43 @@
+{
+  "corpusSha256": "8dc3c094a83b1da7e1d9d7818b9721e6f0206bdb8d82833f92fc5a6490eda52e",
+  "documents": 15,
+  "questions": 30,
+  "configuration": {
+    "retrievalLimit": 5,
+    "rounds": 15,
+    "model": "llama3.1:8b",
+    "node": "24.17.0"
+  },
+  "systems": [
+    {
+      "system": "keyword",
+      "recallAt5": 0.9629629629629629,
+      "meanReciprocalRank": 0.8685185185185185,
+      "unanswerableAbstention": 0.3333333333333333,
+      "labelPrecision": 0.3111111111111111,
+      "citationResolution": 1,
+      "medianMs": 0.0349579999999996,
+      "p95Ms": 0.07270799999999866
+    },
+    {
+      "system": "contextual",
+      "recallAt5": 1,
+      "meanReciprocalRank": 0.9320987654320988,
+      "unanswerableAbstention": 1,
+      "labelPrecision": 0.4603174603174603,
+      "citationResolution": 1,
+      "medianMs": 0.04462499999999636,
+      "p95Ms": 0.0871659999999963
+    },
+    {
+      "system": "modelSelected",
+      "recallAt5": 0.4444444444444444,
+      "meanReciprocalRank": 0.41975308641975306,
+      "unanswerableAbstention": 1,
+      "labelPrecision": 0.7777777777777778,
+      "citationResolution": 1,
+      "medianMs": 508.8849999999984,
+      "p95Ms": 1130.317958
+    }
+  ]
+}
