@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { judges } from '../src/court/roles.js';
+import { aggregate, inspect } from '../src/court/verdict.js';
+import { createCourtRouter } from '../src/court/router.js';
+import { simulate } from '../src/court/providers.js';
+
+const brief = { objective: 'Prove feasibility', expectedOutcome: 'Record the test results' };
+const panel = (score = 80) => judges.map((actor) => ({
+  actor, decision: 'APPROVED', score, subscores: { evidence: score, technical: score, strategic: score, execution: score },
+  risks: [], conditions: [], strongestFor: 'Measured improvement', strongestAgainst: 'Operational complexity',
+}));
+const risk = { severity: 'critical', category: 'privacy', text: 'The design exposes departmental data.' };
+const condition = { text: 'Record a staging result.', verification: 'test' };
+
+test('Court verdict rules reject an impossible proposal and defer weak novelty', () => {
+  const impossible = panel(55);
+  impossible[0].decision = impossible[1].decision = 'REJECTED';
+  assert.equal(aggregate(impossible, [], brief).gate, 'two_judges_reject');
+
+  const low = panel(45);
+  assert.equal(aggregate(low, [], brief).gate, 'score_below_minimum');
+
+  const weakNovelty = panel(76);
+  for (const assessment of weakNovelty) assessment.subscores.strategic = 28;
+  assert.equal(aggregate(weakNovelty, [], brief).decision, 'DEFERRED');
+  weakNovelty[0].conditions = [condition];
+  assert.equal(aggregate(weakNovelty, [], brief).decision, 'DEFERRED');
+  assert.equal(aggregate(weakNovelty, [], brief).gate, 'score_below_approval');
+  const meetsThreshold = panel(70);
+  meetsThreshold[0].conditions = [condition];
+  assert.equal(aggregate(meetsThreshold, [], brief).decision, 'APPROVED_WITH_CONDITIONS');
+});
+
+test('Court defers conflicting evidence and exact 30-point spread and always rejects critical risk', () => {
+  const assessments = panel(84);
+  assessments[0].subscores.evidence = 39;
+  assessments[0].strongestAgainst = 'The published measurements contradict each other.';
+  assert.equal(aggregate(assessments, [], brief).gate, 'judge_evidence_below_minimum');
+  assert.equal(aggregate(assessments, [risk], brief).decision, 'REJECTED');
+  assessments[0].subscores.evidence = 70;
+  assessments[0].score = 54;
+  assert.equal(aggregate(assessments, [], brief).gate, 'judge_score_spread');
+  assessments[0].risks = [risk];
+  assert.equal(aggregate(assessments, [], brief).gate, 'critical_security_or_privacy');
+  assert.equal(aggregate(assessments.slice(1), [risk], brief), undefined);
+});
+
+test('Court police stop an approving verdict with no scope or a conditional verdict with no conditions', () => {
+  const actor = { workspace: 'court-test', department: 'engineering', role: 'reviewer' };
+  const row = { organization: actor.workspace, department: actor.department };
+  const base = { row, actor, tasks: [], conditions: [], invoked: [], router: { allowsProvider: () => true } };
+  for (const verdict of [
+    { decision: 'APPROVED', scope: [], risks: [], conditions: [] },
+    { decision: 'APPROVED_WITH_CONDITIONS', scope: ['Deliver the scoped change'], risks: [], conditions: [] },
+    { decision: 'APPROVED_WITH_CONDITIONS', scope: ['Deliver the scoped change'], risks: [], conditions: [{ id: 'c' }] },
+  ]) {
+    assert.equal(inspect({ ...base, verdict })[0].decision, 'STOP');
+  }
+});
+
+const task = { kind: 'submission', actor: 'researcher' };
+const budget = () => ({ recent: [], active: 0, models: new Map(), windows: new Map() });
+const runtime = () => {
+  const results = [];
+  return { results, reserve: async () => 'reserved', finish: async (_id, entry, output) => results.push({ ...entry, output }) };
+};
+const ollamaResponse = () => new Response(JSON.stringify({ message: { content: JSON.stringify(simulate(task, {})) } }));
+const local = { COURT_OLLAMA_ENABLED: 'true', COURT_OLLAMA_MODELS: 'llama3.1:8b' };
+
+for (const fail of [404, 429]) {
+  test(`Court routes around provider HTTP ${fail} without logging prompts or keys`, async () => {
+    const calls = [];
+    const hosted = { key: 'fake-canary-key', endpoint: 'https://model.invalid/responses', model: 'synthetic-hosted-model' };
+    const router = createCourtRouter({ env: local, adaption: hosted, allowOllama: true, budget: budget(),
+      request: async (url, options) => {
+        calls.push(url);
+        if (url === hosted.endpoint) {
+          assert.equal(options.redirect, 'error');
+          assert.equal(JSON.parse(options.body).store, false);
+          return new Response(null, { status: fail, headers: { 'retry-after': '120' } });
+        }
+        return ollamaResponse();
+      },
+    });
+    const run = runtime();
+    const context = { brief: { title: 'PROMPT-CANARY' } };
+    assert.equal(await router.run(task, context, run), 'success');
+    assert.deepEqual(calls, [hosted.endpoint, 'http://127.0.0.1:11434/api/chat']);
+    assert.deepEqual(run.results.map(({ provider, outcome, fallback }) => [provider, outcome, fallback]),
+      [['adaption', fail === 429 ? 'rate_limit' : 'unavailable', false], ['ollama', 'success', true]]);
+    assert.doesNotMatch(JSON.stringify(run.results), /PROMPT-CANARY|fake-canary-key/);
+    if (fail === 429) {
+      assert.ok(router.list().providers.find(({ provider }) => provider === 'adaption').models.every(({ status }) => status === 'unavailable'));
+      assert.equal(await router.run(task, context, runtime()), 'success');
+      assert.equal(calls.filter((url) => url === hosted.endpoint).length, 1);
+    }
+  });
+}
+
+test('Court opens a model circuit after five failures and enforces the hourly ceiling', async () => {
+  const store = budget();
+  let calls = 0;
+  const failing = createCourtRouter({ env: local, allowOllama: true, budget: store,
+    request: async () => { calls += 1; return new Response(null, { status: 404 }); } });
+  for (let i = 0; i < 6; i += 1) assert.equal(await failing.run(task, {}, runtime()), 'unavailable');
+  assert.equal(calls, 5);
+  assert.equal(failing.list().providers[0].models[0].status, 'unavailable');
+
+  const limited = createCourtRouter({ env: { ...local, COURT_HOURLY_LIMIT: '1' }, allowOllama: true, budget: budget(),
+    request: async () => ollamaResponse() });
+  assert.equal(await limited.run(task, {}, runtime()), 'success');
+  assert.equal(await limited.run(task, {}, runtime()), 'hourly_limit');
+});
+
+test('Court constrains concurrent inference to four calls', async () => {
+  let release;
+  const barrier = new Promise((resolve) => { release = resolve; });
+  const router = createCourtRouter({ env: local, allowOllama: true, budget: budget(),
+    request: async () => { await barrier; return ollamaResponse(); } });
+  const calls = Array.from({ length: 4 }, () => router.run(task, {}, runtime()));
+  try {
+    assert.equal(await router.run(task, {}, runtime()), 'busy');
+  } finally {
+    release();
+  }
+  assert.deepEqual(await Promise.all(calls), ['success', 'success', 'success', 'success']);
+});
