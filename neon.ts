@@ -5,6 +5,7 @@ import { defineConfig } from "@neon/config/v1";
 const demoEnv = {
   NEXUS_CLOUD_SESSION_SECRET: { value: process.env.NEXUS_CLOUD_SESSION_SECRET, required: true },
   DEMO_DATABASE_URL: { value: process.env.DEMO_DATABASE_URL, required: true },
+  DEMO_SESSION_TTL_SECONDS: { value: process.env.DEMO_SESSION_TTL_SECONDS, required: false },
 };
 
 export default defineConfig({

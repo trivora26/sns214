@@ -168,7 +168,7 @@ test('Knowledge CI distinguishes formatting from reordering source instructions'
   const child = ingest(workspace, author, {
     title: 'Restore guide', kind: 'runbook', text: 'Follow the ordering policy.', dependencies: [root.id],
   }).source;
-  const formatting = ingest(workspace, author, { sourceId: root.id, text: 'Pause   writes.\n\nVerify snapshots.' }).change;
+  const formatting = ingest(workspace, author, { sourceId: root.id, text: 'Pause   writes.\nVerify snapshots.' }).change;
   assert.deepEqual(formatting.affected, []);
   review(workspace, reviewer, formatting.id, { outcome: 'approved', note: 'Whitespace formatting only.' });
   const reordered = ingest(workspace, author, { sourceId: root.id, text: 'Verify snapshots. Pause writes.' }).change;

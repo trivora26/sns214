@@ -12,7 +12,7 @@ import knowledgeci from '../cloud/knowledge-ci.ts';
 // Optional: a migrated database reached as the neural_nexus_demo_app login.
 const database = process.env.TEST_DEMO_DATABASE_URL;
 const secret = 'demo-persistence-test-secret-0123456789';
-const sign = (value) => createHmac('sha256', secret).update(value).digest('base64url');
+const sign = (value) => createHmac('sha256', secret).update('neural-nexus:demo:v1:' + value).digest('base64url');
 
 async function launch(t, store, env = {}) {
   const server = createApp({ DEMO_SESSION_SECRET: secret, ...env }, store).listen(0, '127.0.0.1');
@@ -60,6 +60,9 @@ test('session cookies are signed, expire on a fixed schedule and isolate visitor
   assert.match(set, /^__Host-nexus_demo=/);
   for (const flag of [/; HttpOnly/, /; Secure/, /; SameSite=Strict/, /; Path=\/(;|$)/, /; Max-Age=86400/]) assert.match(set, flag);
   assert.doesNotMatch(set, /Domain=/);
+  const short = await launch(t, createStore(), { DEMO_SESSION_TTL_SECONDS: '600' });
+  assert.match((await client()(short, '/api/state')).set, /; Max-Age=600/);
+  assert.throws(() => createApp({ DEMO_SESSION_TTL_SECONDS: '86401' }), /DEMO_SESSION_TTL_SECONDS/);
 
   const jar = {};
   const first = await client(jar)(base, '/api/state');
@@ -91,7 +94,7 @@ test('hosted mode fails closed without a restricted demo DSN', async () => {
   assert.throws(() => createDemoStore('postgres:///app'), /neural_nexus_demo_app/);
   assert.throws(() => createDemoStore('postgres://neural_nexus_demo_app@db.invalid/app?user=owner'), /neural_nexus_demo_app/);
   assert.deepEqual(Object.keys(hostedEnv({ DATABASE_URL: owner, PGPASSWORD: 'private' })).sort(),
-    ['CLOUD_DEMO', 'DEMO_DATABASE_URL', 'DEMO_SESSION_SECRET', 'NODE_ENV']);
+    ['CLOUD_DEMO', 'DEMO_DATABASE_URL', 'DEMO_SESSION_SECRET', 'DEMO_SESSION_TTL_SECONDS', 'NODE_ENV']);
   const api = createApiAdapter(() => createApp(cloud));
   const response = await api(new Request('https://example.invalid/health'));
   assert.equal(response.status, 503);

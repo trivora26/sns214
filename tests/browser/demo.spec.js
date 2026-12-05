@@ -7,7 +7,7 @@ test('reviews a changed retry policy through the dashboard', async ({ page, brow
   await expect(page.getByRole('heading', { name: 'Knowledge CI' })).toBeVisible();
   await expect(page.getByText('Production retry limit is five.', { exact: true })).toBeVisible();
   await expect(page.getByText('Production retry limit is now two.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Project C · Rollout recommendation', { exact: true })).toBeVisible();
+  await expect(page.locator('summary').filter({ hasText: 'Project C · Rollout recommendation' })).toBeVisible();
   await page.getByRole('button', { name: 'Review Memory PR' }).click();
   for (const name of ['Decision A', 'Runbook B', 'Project C']) {
     const fields = page.getByRole('group', { name: new RegExp(name) });
@@ -47,11 +47,11 @@ test('reviews a changed retry policy through the dashboard', async ({ page, brow
 test('navigates the Radar on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('link', { name: 'ECHO Radar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'ECHO Radar' })).toBeVisible();
   await expect(page.getByText(/serialize token refresh/)).toBeVisible();
-  await page.getByRole('button', { name: 'Useful' }).click();
+  await page.getByRole('button', { name: 'Useful', exact: true }).click();
   await expect(page.getByText('Discovery feedback recorded.')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
@@ -83,7 +83,7 @@ test('groups navigation and supports keyboard focus at a narrow viewport', async
   await expect(page.getByRole('main')).toBeFocused();
   await expect(page).toHaveURL(/#library$/);
 
-  const menu = page.getByRole('button', { name: 'Menu' });
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
   const navigation = page.getByRole('navigation', { name: 'Workspace navigation' });

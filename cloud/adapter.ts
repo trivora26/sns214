@@ -8,6 +8,7 @@ export const hostedEnv = (env: Record<string, string | undefined> = process.env)
   CLOUD_DEMO: 'true',
   DEMO_SESSION_SECRET: env.NEXUS_CLOUD_SESSION_SECRET,
   DEMO_DATABASE_URL: env.DEMO_DATABASE_URL,
+  DEMO_SESSION_TTL_SECONDS: env.DEMO_SESSION_TTL_SECONDS,
 });
 
 export const isApiPath = (path: string) => path === '/health' || path.startsWith('/api/');

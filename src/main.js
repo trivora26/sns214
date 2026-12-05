@@ -25,11 +25,18 @@ import menu from 'lucide-static/icons/menu.svg?raw';
 const glyphs = { 'activity': activity, 'arrow-right': arrow_right, 'book-open': book_open, 'check': check, 'chevron-right': chevron_right, 'database': database, 'file-text': file_text, 'git-branch': git_branch, 'git-pull-request': git_pull_request, 'history': history, 'layout-dashboard': layout_dashboard, 'network': network, 'plus': plus, 'radar': radar, 'search': search, 'shield-check': shield_check, 'sparkles': sparkles, 'upload': upload, 'workflow': workflow, 'x': x, 'menu': menu };
 const icon = (name) => `<span class="icon" aria-hidden="true">${glyphs[name] ?? ''}</span>`;
 const esc = (text = '') => String(text ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
-const nav = [
-  ['overview', 'Overview', 'layout-dashboard'], ['library', 'Knowledge Library', 'database'], ['ask', 'Ask Nexus', 'search'],
-  ['radar', 'ECHO Radar', 'radar'], ['decisions', 'Decision DNA', 'git-branch'], ['ci', 'Knowledge CI', 'workflow'],
-  ['reviews', 'Memory PR', 'git-pull-request'], ['preflight', 'Decision Preflight', 'shield-check'], ['timeline', 'Knowledge Timeline', 'history'],
+const overviewLink = ['overview', 'Overview', 'layout-dashboard'];
+const navGroups = [
+  ['Memory', [
+    ['library', 'Knowledge Library', 'database'], ['ask', 'Ask Nexus', 'search'],
+    ['decisions', 'Decision DNA', 'git-branch'], ['timeline', 'Knowledge Timeline', 'history'],
+  ]],
+  ['Intelligence', [
+    ['radar', 'ECHO Radar', 'radar'], ['ci', 'Knowledge CI', 'workflow'], ['preflight', 'Decision Preflight', 'shield-check'],
+  ]],
+  ['Governance', [['reviews', 'Memory PR', 'git-pull-request']]],
 ];
+const nav = [overviewLink, ...navGroups.flatMap(([, entries]) => entries)];
 const root = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
@@ -140,20 +147,24 @@ function heading(kicker, title, subtitle, action = '') {
   return `<div class="page-heading"><div><div class="eyebrow">${esc(kicker)}</div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div>${action}</div>`;
 }
 
-function metric(label, amount, detail, glyph, tone) {
-  return `<div class="stat panel"><div class="stat-head"><span>${esc(label)}</span><div class="tile-icon ${tone}">${icon(glyph)}</div></div><strong>${amount}</strong><small>${esc(detail)}</small></div>`;
-}
-
 function radarCard(item, compact = false) {
   const incident = source(item.incident);
   const issue = source(item.issue);
+  const currentEvidence = version(issue, item.issueVersion);
+  const conditions = version(incident, item.incidentVersion).text
+    .match(/(?:This applies when|Applies when|Conditions:|Requires)[^.?!\n]*[.?!]?/i)?.[0];
   return `<article class="radar-card">
-    <div class="radar-top"><div class="tile-icon aqua">${icon('radar')}</div><div>${pill(`${incident.project} → ${issue.project}`, 'aqua')}<h3>${esc(incident.title)}</h3></div></div>
-    <p>Shared mechanisms or symptoms include ${esc(item.evidence.overlap.join(', '))}.</p>
-    <blockquote>${esc(item.solution?.quote ?? item.evidence.quote)}</blockquote>
-    ${compact ? '' : `<blockquote>${esc(item.evidence.quote)}</blockquote><p>Check the original incident’s operating conditions before applying the fix to ${esc(issue.project)}.</p>`}
+    <div class="radar-top"><div class="tile-icon aqua">${icon('radar')}</div><div>${pill(`${incident.project} → ${issue.project}`, 'aqua')}<h3>${esc(issue.title)}</h3></div></div>
+    <p>Historical connection · ${esc(incident.title)}</p>
+    ${compact ? '' : `<div class="radar-comparison">
+      <div><h4>Current issue</h4><blockquote>${esc(currentEvidence.text.slice(0, 320))}${currentEvidence.text.length > 320 ? '…' : ''}</blockquote>
+      ${button('View issue evidence', `evidence:${issue.id}:${item.issueVersion}`, 'book-open', 'quiet')}</div>
+      <div><h4>Historical observation</h4><blockquote>${esc(item.evidence.quote)}</blockquote></div>
+    </div><p>Shared terms include ${esc(item.evidence.overlap.join(', '))}. Verify the cause and operating conditions before applying the fix.</p>`}
+    ${item.solution ? `<blockquote>${esc(item.solution.quote)}</blockquote>` : '<p>The incident has no extracted resolution.</p>'}
+    ${!compact && conditions ? `<p>${esc(conditions)}</p>` : ''}
     <div class="row-actions">${button('View incident evidence', `evidence:${incident.id}:${item.incidentVersion}`, 'book-open', 'quiet')}
-    ${compact ? '' : item.feedback ? status(item.feedback) : `${button('Useful', `radar:${item.id}:useful`, 'check')}${button('Dismiss', `radar:${item.id}:dismissed`, 'x')}`}</div>
+    ${compact ? '' : item.feedback ? status(item.feedback === 'dismissed' ? 'not useful' : item.feedback) : `${button('Useful', `radar:${item.id}:useful`, 'check')}${button('Not useful', `radar:${item.id}:dismissed`, 'x')}`}</div>
   </article>`;
 }
 
@@ -170,33 +181,29 @@ function evaluationCard() {
 
 function overview() {
   const open = pending();
-  const reviews = new Set(open.flatMap((entry) => entry.affected.map((hit) => hit.sourceId))).size;
+  const newest = state.changes.slice(0, 4);
   const activeDiscoveries = state.discoveries.filter((item) => item.feedback !== 'dismissed');
   const policy = state.sources.find((item) => item.kind === 'policy' && item.title === 'Production retry policy');
   const latest = state.changes.find((item) => item.sourceId === policy?.id);
-  const demoAction = state.demo && (!latest || latest.status === 'rejected')
-    ? button('Simulate policy update', 'propose', 'git-branch', 'primary') : link(latest ? 'View change impact' : 'Open Knowledge CI', 'ci', 'primary');
-  return `${heading('WORKSPACE OVERVIEW', 'Intelligence overview', 'Track what your organization knows, what changed, and what needs a second look.', button('Add source', 'ingest', 'plus'))}
-    <section class="hero panel">
-      <div class="hero-copy">${pill('KNOWLEDGE CI', 'violet')}<h2>${state.demo ? 'What changes when<br>policy changes?' : 'See what depends<br>on your evidence.'}</h2>
-      <p>${state.demo ? 'Propose a new production retry limit and trace its effect across a decision, a runbook, and a rollout.' : 'Follow source changes through decisions, procedures, and projects. Review the evidence before updating approved guidance.'}</p>
-      <div class="row-actions">${demoAction}${state.demo && latest ? button('Reset demo', 'reset', 'history', 'quiet') : ''}</div></div>
-      <div class="hero-art" aria-hidden="true"><div class="ring ring-one"></div><div class="ring ring-two"></div><div class="ring ring-three"></div>
-        <div class="grid-lines"></div><div class="art-core">${icon('workflow')}</div><div class="art-satellite satellite-a">${icon('git-branch')}</div><div class="art-satellite satellite-b">${icon('book-open')}</div><div class="art-satellite satellite-c">${icon('network')}</div>
-      </div>
+  const simulation = state.demo && (!latest || latest.status === 'rejected');
+  return `${heading('LIVING ORGANIZATIONAL MEMORY', 'Intelligence overview', 'Remember the evidence behind decisions, discover what worked before, and review guidance when sources change.', button('Add source', 'ingest', 'plus'))}
+    <section class="panel section attention">
+      <div class="section-head"><div><h2>Knowledge requiring attention</h2><p>Knowledge CI follows explicit source links to decisions, procedures, and projects.</p></div>
+      ${open.length ? pill(`${open.length} open`, 'amber') : pill('No open reviews', 'green')}</div>
+      ${open.length ? `<ul class="change-feed">${open.slice(0, 4).map((change) => `<li><div class="tile-icon amber">${icon('workflow')}</div><div><strong>${esc(source(change.sourceId)?.title)}</strong><p>${change.affected.length} linked records require review.</p></div>
+        ${button('Inspect impact', `change:${change.id}`, 'arrow-right', 'primary')}</li>`).join('')}</ul>` :
+        `<div class="row-actions">${simulation ? button('Simulate policy update', 'propose', 'git-branch', 'primary') : latest ? button('View change impact', `change:${latest.id}`, 'workflow', 'primary') : link('Open Knowledge Library', 'library', 'primary')}
+        ${state.demo && latest ? button('Reset demo', 'reset', 'history', 'quiet') : ''}</div>`}
     </section>
-    <section class="stats" aria-label="Workspace metrics">
-      ${metric('Knowledge sources', state.sources.length, 'Across all source types', 'database', 'violet')}
-      ${metric('Open Memory PRs', open.length, 'Awaiting a reviewer', 'git-pull-request', 'amber')}
-      ${metric('Affected records', reviews, 'Flagged by open reviews', 'workflow', 'blue')}
-      ${metric('Radar discoveries', activeDiscoveries.length, 'Cross-project connections', 'radar', 'aqua')}
-    </section>
-    <div class="split">
-      <section class="panel section"><div class="section-head"><div><h2>ECHO Radar</h2><p>Historical work with a connection to active issues.</p></div>${link('Open Radar', 'radar', 'quiet')}</div>
-       ${activeDiscoveries[0] ? radarCard(activeDiscoveries[0], true) : empty('Cross-project matches appear after related incidents and issues are added.')}</section>
-      <section class="panel section"><div class="section-head"><div><h2>Knowledge activity</h2><p>Recent changes to organizational memory.</p></div>${link('View timeline', 'timeline', 'quiet')}</div>
-       ${state.events.length ? `<ol class="events">${timelineRows(state.events.slice(0, 4))}</ol>` : empty('Add a source to start the activity history.')}</section>
-    </div>${evaluationCard()}`;
+    <div class="split overview-grid">
+      <section class="panel section"><div class="section-head"><div><h2>ECHO Radar</h2><p>Historical work that might help an active project.</p></div>${link('Open Radar', 'radar', 'quiet')}</div>
+      ${activeDiscoveries[0] ? radarCard(activeDiscoveries[0], true) : empty('Cross-project matches appear after related incidents and issues are added.')}</section>
+      <section class="panel section"><div class="section-head"><div><h2>Recent changes</h2><p>Proposed and decided updates to guidance.</p></div>${link('Open Knowledge CI', 'ci', 'quiet')}</div>
+      ${newest.length ? `<ul class="change-feed">${newest.map((change) => `<li><div class="tile-icon">${icon('git-branch')}</div><div><strong>${esc(source(change.sourceId)?.title)}</strong><p>${esc(date(change.reviewedAt ?? change.at))}</p></div>${status(change.status)}${button('View', `change:${change.id}`, 'chevron-right', 'quiet')}</li>`).join('')}</ul>` : empty('New source versions and review decisions will appear here.')}</section>
+    </div>
+    <section class="panel section activity-panel"><div class="section-head"><div><h2>Knowledge activity</h2><p>${state.sources.length} source${state.sources.length === 1 ? '' : 's'} in the workspace.</p></div>${link('View timeline', 'timeline', 'quiet')}</div>
+      ${state.events.length ? `<ol class="events">${timelineRows(state.events.slice(0, 4))}</ol>` : empty('Add a source to start the activity history.')}</section>
+    ${state.demo ? evaluationCard() : ''}`;
 }
 
 function library(decisions = false) {
@@ -204,7 +211,7 @@ function library(decisions = false) {
   return `${heading(decisions ? 'ORGANIZATIONAL MEMORY' : 'SOURCE MANAGEMENT', decisions ? 'Decision DNA' : 'Knowledge Library', decisions ? 'Find the reasoning, alternatives, and evidence behind past decisions.' : 'Browse original evidence, source dependencies, and preserved versions.', button('Add source', decisions ? 'ingest-decision' : 'ingest', 'plus', 'primary'))}
   ${items.length ? `<section class="panel section library">${items.map((item) => {
     const underReview = pending().some((change) => change.affected.some((hit) => hit.sourceId === item.id) || change.sourceId === item.id);
-    return `<article class="source-row"><div class="tile-icon violet">${icon(kindIcon(item.kind))}</div><div class="source-body"><h2>${esc(item.title)}</h2><p>${esc(item.kind)} ${item.project ? `· ${esc(item.project)}` : ''} · ${item.versions.length} version${item.versions.length === 1 ? '' : 's'} · ${item.dependencies.length} dependencies</p>
+    return `<article class="source-row"><div class="tile-icon violet">${icon(kindIcon(item.kind))}</div><div class="source-body"><h2>${esc(item.title)}</h2><p>${esc(item.kind)} ${item.project ? `· ${esc(item.project)}` : ''} · ${item.versions.length} version${item.versions.length === 1 ? '' : 's'} · ${item.dependencies.length} ${item.dependencies.length === 1 ? 'dependency' : 'dependencies'}</p>
     ${decisions ? `<blockquote>${esc(version(item).text)}</blockquote>` : ''}</div>
     <div class="row-actions">${status(underReview ? 'review required' : item.status)}${button('Versions', `versions:${item.id}`, 'history')}${button('New version', `ingest:${item.id}`, 'plus', 'quiet')}</div></article>`;
   }).join('')}</section>` : empty(decisions ? 'Add a decision record with its rationale and evidence.' : 'Add a document or paste source text.')}`;
@@ -224,19 +231,32 @@ function changePanel(change) {
   const item = source(change.sourceId);
   const before = version(item, change.base);
   const after = version(item, change.proposed);
-  const names = (path) => path.map((id) => source(id)?.title ?? id).join(' → ');
-  const showDiff = (entries, itemVersion, label, tone) => `<div class="diff-side ${tone}"><h3>${label} · v${itemVersion.number}</h3>${entries.length ? entries.map((entry) => `<blockquote>${esc(entry.quote)}</blockquote>`).join('') : '<p>No changed excerpts.</p>'}${button('Open full source', `evidence:${item.id}:${itemVersion.id}`, 'book-open', 'quiet')}</div>`;
+  const diffDescription = {
+    formatting: 'The evidence was reformatted. No linked records require revalidation.',
+    reordered: 'The order of the passages changed. Inspect both full versions and revalidate the linked records.',
+    structural: 'The document structure changed. Inspect both full versions and revalidate the linked records.',
+  }[change.delta.kind];
+  const showDiff = (entries, itemVersion, label, tone) => `<div class="diff-side ${tone}"><h3>${label} · v${itemVersion.number}</h3>${entries.length ? entries.map((entry) => `<blockquote>${esc(entry.quote)}</blockquote>`).join('') : '<p>No sentence additions or removals.</p>'}${button('Open full source', `evidence:${item.id}:${itemVersion.id}`, 'book-open', 'quiet')}</div>`;
+  const activeReview = !change.reviewedBy && state.role === 'reviewer';
   return `<section class="panel section change-detail">
   <div class="section-head"><div><h2>${esc(item.title)}</h2><p>Proposed ${esc(date(change.at))} by ${esc(change.by)}</p></div>${status(change.status)}</div>
-  <div class="diff">${showDiff(change.delta.removed, before, 'Removed evidence', 'removed')}${showDiff(change.delta.added, after, 'Added evidence', 'added')}</div>
+  <div class="diff">${showDiff(change.delta.removed, before, 'Previous evidence', 'removed')}${showDiff(change.delta.added, after, 'Proposed evidence', 'added')}</div>
+  ${diffDescription ? `<p class="impact-explanation">${diffDescription}</p>` : ''}
   <h3 class="subheading">Dependency paths</h3>
+  <p class="impact-explanation">Each path follows the explicit dependency links people recorded. Knowledge CI shows one shortest path per affected record.</p>
   ${change.affected.length ? `<div class="impact-list"><div class="impact-root">${icon('file-text')}${esc(item.title)}</div>${change.affected.map((hit, index) => {
     const target = source(hit.sourceId);
     return `<details class="impact-node ${hit.path.length > 2 ? 'transitive' : ''}" ${index === 0 ? 'open' : ''}><summary>${icon(kindIcon(target.kind))}<span>${esc(target.title)}</span>${pill(hit.path.length === 2 ? 'Direct' : `${hit.path.length - 1} hops`)}${status(hit.status)}</summary>
-      <div><p>${esc(names(hit.path))}</p><blockquote>${esc(version(target, hit.base).text)}</blockquote>${button('Open affected evidence', `evidence:${target.id}:${hit.base}`, 'book-open', 'quiet')}</div>
+      <div><ol class="dependency-path" aria-label="Shortest recorded dependency path">${hit.path.map((id, hop) => {
+        const node = source(id);
+        const pinned = hop === 0 ? change.base : change.affected.find((item) => item.sourceId === id)?.base;
+        return `<li>${hop ? icon('chevron-right') : ''}${button(node.title, `evidence:${id}:${pinned ?? node.current}`, kindIcon(node.kind), 'quiet')}</li>`;
+      }).join('')}</ol>
+      <p>${hit.path.length === 2 ? 'This record depends directly on the changed source.' : 'This record depends on a linked record downstream of the changed source.'}</p>
+      <blockquote>${esc(version(target, hit.base).text)}</blockquote>${button('Open affected evidence', `evidence:${target.id}:${hit.base}`, 'book-open', 'quiet')}</div>
     </details>`;
   }).join('')}</div>` : empty('No linked records depend on the changed evidence.')}
-  ${change.reviewedBy ? `<div class="review-note"><strong>${esc(change.reviewedBy)} · ${esc(date(change.reviewedAt))}</strong><p>${esc(change.note)}</p></div>` : state.role === 'reviewer' ? button('Review Memory PR', `review:${change.id}`, 'git-pull-request', 'primary') : '<p>A workspace reviewer can resolve this request.</p>'}
+  ${change.reviewedBy ? `<div class="review-note"><strong>${esc(change.reviewedBy)} · ${esc(date(change.reviewedAt))}</strong><p>${esc(change.note)}</p></div>` : activeReview ? button('Review Memory PR', `review:${change.id}`, 'git-pull-request', 'primary') : '<p>A workspace reviewer can resolve this request.</p>'}
   </section>`;
 }
 
@@ -263,6 +283,9 @@ function render() {
   if (!state) return;
   const page = selectedPage();
   const label = nav.find(([id]) => id === page)[1];
+  const group = navGroups.find(([, entries]) => entries.some(([id]) => id === page))?.[0];
+  const navLink = ([id, name, glyph]) => `<a href="#${id}" ${id === page ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${name}</span>${id === 'reviews' && pending().length ? `<small class="nav-count">${pending().length}</small>` : ''}</a>`;
+  document.title = `${label} · Neural Nexus`;
   const views = {
     overview, library: () => library(), ask: askView, decisions: () => library(true),
     radar: () => `${heading('PROACTIVE DISCOVERY', 'ECHO Radar', 'Discover relevant historical incidents when a different project reports a similar issue.')}
@@ -270,17 +293,18 @@ function render() {
     ci: () => changesView(false), reviews: () => changesView(true), preflight,
     timeline: () => `${heading('AUDIT HISTORY', 'Knowledge Timeline', 'Follow source versions, review decisions, and discovery feedback.')}${state.events.length ? `<section class="panel section"><ol class="events">${timelineRows(state.events)}</ol></section>` : empty('There is no recorded activity yet.')}`,
   };
-  root.innerHTML = `<div class="layout"><aside class="sidebar ${mobileOpen ? 'mobile-open' : ''}">
+  root.innerHTML = `<div class="layout"><aside id="workspace-sidebar" class="sidebar ${mobileOpen ? 'mobile-open' : ''}">
     <a href="#overview" class="brand"><div class="brand-mark">${icon('network')}</div><span>Neural Nexus<small>ORGANIZATIONAL INTELLIGENCE</small></span></a>
-    <div class="nav-label">Workspace</div>
-    <nav aria-label="Workspace navigation">${nav.map(([id, name, glyph]) => `<a href="#${id}" ${id === page ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${name}</span>${id === 'reviews' && pending().length ? `<small class="nav-count">${pending().length}</small>` : ''}</a>`).join('')}</nav>
+    <nav aria-label="Workspace navigation">${navLink(overviewLink)}${navGroups.map(([name, entries]) => `<div class="nav-group" role="group" aria-label="${name}"><p class="nav-label">${name}</p>${entries.map(navLink).join('')}</div>`).join('')}</nav>
     <div class="side-foot"><div class="workspace-icon">${icon(state.demo ? 'sparkles' : 'shield-check')}</div><div><strong>${state.demo ? 'Demo workspace' : esc(state.actor)}</strong><small>${state.demo ? 'Synthetic data' : esc(state.role)}</small></div></div>
-  </aside><div class="content"><header class="topbar"><div class="crumb">${button('Menu', 'menu', 'menu', 'mobile-menu')}<span>Workspace</span>${icon('chevron-right')}<strong>${esc(label)}</strong></div><div class="top-status">${state.demo ? pill('Synthetic demo', 'violet') : button('Sign out', 'logout', 'x', 'quiet')}</div></header>
-    <main id="main" tabindex="-1">${views[page]()}</main><footer>Neural Nexus <span>TRIVORA · Project Echo</span></footer></div></div>`;
+  </aside>${mobileOpen ? '<button class="mobile-backdrop" data-action="menu" tabindex="-1" aria-label="Close menu"></button>' : ''}
+    <div class="content"><header class="topbar"><div class="crumb"><button class="button mobile-menu" data-action="menu" aria-controls="workspace-sidebar" aria-expanded="${mobileOpen}">${icon('menu')}Menu</button><span>${esc(group ?? 'Workspace')}</span>${icon('chevron-right')}<strong>${esc(label)}</strong></div><div class="top-status">${state.demo ? pill('Synthetic demo', 'violet') : button('Sign out', 'logout', 'x', 'quiet')}</div></header>
+    <main id="main" tabindex="-1" ${mobileOpen ? 'inert' : ''}>${views[page]()}</main><footer>Neural Nexus <span>TRIVORA · Project Echo</span></footer></div></div>`;
 }
 
 function showDialog(title, body) {
-  dialog.innerHTML = `<div class="dialog-head"><h2>${esc(title)}</h2><button class="button quiet icon-only" data-action="close" aria-label="Close">${icon('x')}</button></div>${body}`;
+  dialog.setAttribute('aria-labelledby', 'dialog-title');
+  dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2><button class="button quiet icon-only" data-action="close" aria-label="Close">${icon('x')}</button></div>${body}`;
   if (!dialog.open) dialog.showModal();
 }
 
@@ -307,7 +331,7 @@ function reviewDialog(id) {
   const change = state.changes.find((entry) => entry.id === id);
   const opts = ['updated', 'confirmed valid', 'superseded', 'disputed', 'no longer applicable'];
   showDialog('Review Memory PR', `<form data-form="review" data-id="${id}">
-    <p>Choose how each affected record should be handled. Approval applies the proposed version and preserves original evidence.</p>
+    <p>${change.by === state.actor ? 'A different reviewer must approve this proposal. You can reject it with a rationale.' : 'Choose a disposition for each affected record. Approval applies the proposal and preserves original evidence.'}</p>
     ${change.affected.map((hit) => {
       const item = source(hit.sourceId);
       return `<fieldset data-hit="${item.id}"><legend>${esc(item.title)}</legend>
@@ -315,8 +339,14 @@ function reviewDialog(id) {
       <label class="revision" hidden>Revised guidance<textarea name="text:${item.id}" maxlength="48000" rows="4">${esc(version(item, hit.base).text)}</textarea></label></fieldset>`;
     }).join('')}
     <label>Review rationale<textarea name="note" required maxlength="3000" rows="3" placeholder="Record what you verified and why."></textarea></label>
-    <p class="form-error" role="alert"></p><div class="row-actions"><button class="button primary" name="outcome" value="approved">${icon('check')} Approve and apply</button><button class="button" name="outcome" value="rejected">${icon('x')} Reject proposal</button></div>
+    <p class="form-error" role="alert"></p><div class="row-actions">${change.by === state.actor ? '' : `<button class="button primary" name="outcome" value="approved">${icon('check')} Approve and apply</button>`}<button class="button" name="outcome" value="rejected">${icon('x')} Reject proposal</button></div>
     </form>`);
+}
+
+function toggleMenu() {
+  mobileOpen = !mobileOpen;
+  render();
+  (mobileOpen ? root.querySelector('nav [aria-current="page"]') : root.querySelector('.mobile-menu'))?.focus();
 }
 
 function navigate(page) {
@@ -329,7 +359,7 @@ async function act(target, identity) {
   const [action, id, extra] = target.dataset.action.split(':');
   switch (action) {
     case 'reload': return load(identity);
-    case 'menu': mobileOpen = !mobileOpen; return render();
+    case 'menu': return toggleMenu();
     case 'logout': switchIdentity(''); return showSignIn();
     case 'ingest': return ingestDialog(id);
     case 'ingest-decision': return ingestDialog(undefined, true);
@@ -375,7 +405,21 @@ async function act(target, identity) {
   }
 }
 
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && mobileOpen) toggleMenu();
+});
+
 document.addEventListener('click', async (event) => {
+  if (event.target.closest('.skip') && document.querySelector('#main')) {
+    event.preventDefault();
+    document.querySelector('#main').focus();
+    return;
+  }
+  if (mobileOpen && event.target.closest('nav [aria-current="page"]')) {
+    event.preventDefault();
+    toggleMenu();
+    return;
+  }
   const target = event.target.closest('button[data-action]');
   if (!target) return;
   const identity = session;

@@ -83,7 +83,11 @@ export function createApp(env = process.env, store = defaultStore(env)) {
     throw new Error('Private mode requires Postgres and valid NEXUS_ACCOUNTS.');
   }
   const model = modelConfig(env);
-  const sign = (value) => createHmac('sha256', key).update(value).digest('base64url');
+  const sessionSeconds = Number(env.DEMO_SESSION_TTL_SECONDS ?? demoSessionSeconds);
+  if (isDemo && (!Number.isInteger(sessionSeconds) || sessionSeconds < 1 || sessionSeconds > demoSessionSeconds)) {
+    throw new Error('DEMO_SESSION_TTL_SECONDS must be an integer between 1 and 86400.');
+  }
+  const sign = (value) => createHmac('sha256', key).update('neural-nexus:demo:v1:' + value).digest('base64url');
   const cookieName = secure ? '__Host-nexus_demo' : 'nexus_demo';
   const cookieOptions = { httpOnly: true, sameSite: 'strict', secure, path: '/' };
 
@@ -93,12 +97,12 @@ export function createApp(env = process.env, store = defaultStore(env)) {
     const value = req.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length);
     const [, id, expiry, signature] = value?.match(sessionPattern) ?? [];
     const now = Math.floor(Date.now() / 1000);
-    if (id && equal(signature, sign(`${id}.${expiry}`)) && Number(expiry) > now && Number(expiry) <= now + demoSessionSeconds + 300) {
+    if (id && equal(signature, sign(`${id}.${expiry}`)) && Number(expiry) > now && Number(expiry) <= now + demoSessionSeconds) {
       return { id, expiresAt: Number(expiry) };
     }
-    const session = { id: randomUUID(), expiresAt: now + demoSessionSeconds };
+    const session = { id: randomUUID(), expiresAt: now + sessionSeconds };
     const token = `${session.id}.${session.expiresAt}`;
-    res.cookie(cookieName, `${token}.${sign(token)}`, { ...cookieOptions, maxAge: demoSessionSeconds * 1000 });
+    res.cookie(cookieName, `${token}.${sign(token)}`, { ...cookieOptions, maxAge: sessionSeconds * 1000 });
     return session;
   }
 
@@ -114,11 +118,14 @@ export function createApp(env = process.env, store = defaultStore(env)) {
       res.status(503).json({ status: 'unavailable' });
     }
   });
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   if (env.CLOUD_DEMO !== 'true') {
     app.use('/api', rateLimit({ windowMs: 60_000, limit: 150, standardHeaders: 'draft-8', legacyHeaders: false }));
   }
   app.use('/api', express.json({ limit: '72kb' }), (req, res, next) => {
-    res.set('Cache-Control', 'no-store');
     if (!['GET', 'HEAD'].includes(req.method) && req.get('X-Nexus-Request') !== '1') return next(new Problem(403, 'Use the application to submit this request.'));
     if (isDemo) {
       const session = demoSession(req, res);
