@@ -1,0 +1,172 @@
+{
+  "legacy-overview-idle": {
+    "height": 2589,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "menu-drawer": {
+    "height": 2589,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "knowledge-ci": {
+    "height": 2815,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "legacy-overview-pending": {
+    "height": 2838,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "memory-pr": {
+    "height": 2864,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "dialog-review": {
+    "height": 2864,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "library": {
+    "height": 2371,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "dialog-versions": {
+    "height": 2371,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "dialog-add-source": {
+    "height": 2371,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "ask": {
+    "height": 1842,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "decisions": {
+    "height": 1058,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "timeline": {
+    "height": 1862,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "radar": {
+    "height": 1460,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "preflight": {
+    "height": 2164,
+    "scrollWidth": 390,
+    "header": 116,
+    "width": 390
+  },
+  "desktop-legacy-overview": {
+    "height": 1573,
+    "scrollWidth": 1440,
+    "header": 64,
+    "width": 1440
+  },
+  "roles": {
+    "height": 1724,
+    "scrollWidth": 390,
+    "header": null,
+    "width": 390,
+    "firstContinueBottom": 632.4375,
+    "lastContinueBottom": 1001.71875
+  },
+  "sharing-buyer": {
+    "height": 4732,
+    "scrollWidth": 390,
+    "header": 135.5,
+    "width": 390
+  },
+  "overview-buyer": {
+    "height": 2307,
+    "scrollWidth": 390,
+    "header": 135.5,
+    "width": 390
+  },
+  "library-buyer": {
+    "height": 3296,
+    "scrollWidth": 390,
+    "header": 135.5,
+    "width": 390
+  },
+  "sharing-reviewer": {
+    "height": 4784,
+    "scrollWidth": 390,
+    "header": 135.5,
+    "width": 390
+  },
+  "overview-reviewer": {
+    "height": 2307,
+    "scrollWidth": 390,
+    "header": 135.5,
+    "width": 390
+  },
+  "sharing-planner": {
+    "height": 3008,
+    "scrollWidth": 390,
+    "header": 135.5,
+    "width": 390
+  },
+  "overview-planner": {
+    "height": 1740,
+    "scrollWidth": 390,
+    "header": 135.5,
+    "width": 390
+  },
+  "desktop-roles": {
+    "height": 900,
+    "scrollWidth": 1440,
+    "header": null,
+    "width": 1440
+  },
+  "desktop-sharing-buyer": {
+    "height": 2944,
+    "scrollWidth": 1440,
+    "header": 64,
+    "width": 1440
+  },
+  "desktop-overview-buyer": {
+    "height": 1506,
+    "scrollWidth": 1440,
+    "header": 64,
+    "width": 1440
+  },
+  "desktop-sharing-reviewer": {
+    "height": 2944,
+    "scrollWidth": 1440,
+    "header": 64,
+    "width": 1440
+  },
+  "desktop-sharing-planner": {
+    "height": 2037,
+    "scrollWidth": 1440,
+    "header": 64,
+    "width": 1440
+  }
+}
