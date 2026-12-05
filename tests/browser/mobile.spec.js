@@ -97,31 +97,35 @@ test('phone sharing page puts the next task first, stays bounded and opens every
     expect(await pending.evaluate((element) => element.getBoundingClientRect().top)).toBeLessThan(phone.height * 1.2);
     await expect(pending.getByText('v1', { exact: true })).toBeVisible();
 
-    const toggle = page.getByRole('button', { name: 'How sharing works' });
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await toggle.focus();
+    // The boundary explanation sits behind "About this view", opened by keyboard.
+    const about = page.locator('.boundary-section summary', { hasText: 'About this view' });
+    await expect(page.locator('.boundary-section .bstep').first()).toBeHidden();
+    await about.focus();
     await page.keyboard.press('Enter');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('.boundary-section')).toHaveAttribute('open', '');
     for (const step of await page.locator('.boundary-section .bstep').all()) await expect(step).toBeVisible();
 
     await expect(pending.getByText('Proposed by')).toBeHidden();
     await pending.getByRole('button', { name: /^Release details/ }).press('Enter');
     await expect(pending.getByText('Proposed by')).toBeVisible();
 
+    // Empty states are one line, with no explanation panel.
     const inbox = page.locator('section.section-block').filter({ has: page.getByRole('heading', { name: 'Released packages' }) });
     await expect(inbox.getByText('No released packages available.')).toBeVisible();
-    await expect(inbox.getByText('What fills it')).toBeHidden();
-    await inbox.getByRole('button', { name: /^Why it is empty/ }).press('Space');
-    await expect(inbox.getByText('What fills it')).toBeVisible();
+    await expect(inbox.locator('.empty-structured')).toHaveCount(0);
 
+    const form = page.getByRole('button', { name: 'New release' });
     await expect(page.getByLabel('Recipient department')).toBeHidden();
-    await page.getByRole('button', { name: 'Open the release form' }).click();
+    await expect(form).toHaveAttribute('aria-expanded', 'false');
+    await form.press('Enter');
+    await expect(form).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByLabel('Recipient department')).toBeVisible();
     expect(await smallInputs(page)).toEqual([]);
     expect(await smallTargets(page)).toEqual([]);
 
-    // The overview lists four unlinked titles and puts the other seven behind a toggle.
+    // The overview keeps the map behind one control; there it lists four unlinked titles and puts the other seven behind a toggle.
     await openPage(page, 'Briefing');
+    await page.getByRole('button', { name: 'Show map' }).click();
     const chips = page.locator('.overview-map .map-chips li');
     await expect(chips).toHaveCount(11);
     expect(await chips.evaluateAll((items) => items.filter((item) => item.checkVisibility()).length)).toBe(4);
@@ -133,7 +137,8 @@ test('phone sharing page puts the next task first, stays bounded and opens every
     await page.setViewportSize({ width: 1440, height: 900 });
     await openPage(page, 'Sharing');
     await expect(pending.getByText('Proposed by')).toBeVisible();
-    await expect(page.locator('.boundary-section .bstep').first()).toBeVisible();
+    // The release form opened on the phone stays open for this identity.
+    await expect(page.getByRole('button', { name: 'New release' })).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByLabel('Recipient department')).toBeVisible();
     expect(await page.locator('.fold-toggle').evaluateAll((items) => items.filter((item) => item.checkVisibility()).length)).toBe(0);
   } finally {
