@@ -1,4 +1,6 @@
 import './style.css';
+import './prism-ui.css';
+import { renderPrism } from './prism-ui.js';
 import benchmark from '../bench/results/summary.json';
 
 import activity from 'lucide-static/icons/activity.svg?raw';
@@ -36,7 +38,11 @@ const navGroups = [
   ]],
   ['Governance', [['reviews', 'Memory PR', 'git-pull-request']]],
 ];
-const nav = [overviewLink, ...navGroups.flatMap(([, entries]) => entries)];
+const prismLink = ['prism', 'Privacy Control Center', 'shield-check'];
+const visibleGroups = () => navGroups.map(([label, entries]) =>
+  [label, label === 'Governance' && state?.prism ? [...entries, prismLink] : entries]);
+const visibleNav = () => [overviewLink, ...visibleGroups().flatMap(([, entries]) => entries)];
+const deliveryPurpose = 'delivery-planning';
 const root = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
@@ -50,7 +56,9 @@ let selectedChange;
 let mobileOpen = false;
 let session = new AbortController();
 let evidenceRequests = new AbortController();
-const selectedPage = () => nav.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+let releaseRefresh;
+let prismRead = 0;
+const selectedPage = () => visibleNav().some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 const source = (id) => state.sources.find((entry) => entry.id === id);
 const version = (item, id = item?.current) => item?.versions.find((entry) => entry.id === id);
 const pending = () => state.changes.filter((entry) => entry.status === 'review required');
@@ -73,6 +81,8 @@ function switchIdentity(next) {
   session.abort();
   session = new AbortController();
   invalidateEvidence();
+  clearInterval(releaseRefresh);
+  prismRead += 1;
   token = next;
   if (token) sessionStorage.setItem('nexus_access', token);
   else sessionStorage.removeItem('nexus_access');
@@ -133,6 +143,8 @@ async function load(identity = session) {
     const updated = await api('state', { identity });
     identity.signal.throwIfAborted();
     state = updated;
+    clearInterval(releaseRefresh);
+    if (state.prism) releaseRefresh = setInterval(refreshVisibleReleases, 15_000);
     render();
     return true;
   } catch (error) {
@@ -220,10 +232,11 @@ function library(decisions = false) {
 function askView() {
   return `${heading('EVIDENCE RETRIEVAL', 'Ask Nexus', 'Ask about decisions, policies, and project history. Open any citation to inspect the source.')}
   <section class="panel section ask-panel"><form data-form="ask"><label for="question">Your question</label><textarea id="question" name="query" required maxlength="1000" placeholder="What is the current production retry limit?"></textarea>
+  ${state.prism ? '<label>Search scope<select name="scope"><option value="vault">My departmental vault</option><option value="released">Approved delivery packages</option></select></label>' : ''}
   <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>
   </form></section>
   ${response ? `<section class="panel section answer"><div class="section-head"><div><h2>${esc(question)}</h2><p>${esc(response.mode === 'model-selected' ? `Selected by ${response.model}` : response.mode === 'extractive' ? 'Matched source excerpts' : 'Insufficient evidence')}. You can ask a follow-up above.</p></div></div>
-    ${response.answer ? `<p>${esc(response.answer)}</p>` : response.citations.map((entry) => `<article class="citation"><div class="citation-top">${pill(`[${entry.id}] v${entry.number}`, 'violet')}${entry.underReview ? status('review required') : ''}${!entry.current ? pill(entry.versionStatus) : ''}</div><blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, `evidence:${entry.sourceId}:${entry.versionId}`, 'book-open', 'quiet')}</article>`).join('')}
+    ${response.answer ? `<p>${esc(response.answer)}</p>` : response.citations.map((entry) => `<article class="citation"><div class="citation-top">${pill(entry.scope === 'released' ? 'Approved disclosure' : `[${entry.id}] v${entry.number}`, 'violet')}${entry.underReview ? status('review required') : ''}${!entry.current ? pill(entry.versionStatus) : ''}</div><blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, entry.scope === 'released' ? `package:${entry.sourceId}` : `evidence:${entry.sourceId}:${entry.versionId}`, 'book-open', 'quiet')}</article>`).join('')}
   </section>` : ''}`;
 }
 
@@ -274,7 +287,7 @@ function preflight() {
       ${brief.open.length ? `<h3 class="subheading">Open reviews</h3><div class="row-actions">${brief.open.map((item) => button(item.title, `change:${item.id}`, 'workflow')).join('')}</div>` : '<p>No open reviews matched the retrieved evidence.</p>'}
       <h3 class="subheading">Precedents and supporting evidence</h3>
       ${brief.evidence.length ? brief.evidence.map((entry) => `<article class="citation">${entry.current ? pill('Current record', 'green') : pill(entry.versionStatus)}${entry.underReview ? status('review required') : ''}
-        <blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, `evidence:${entry.sourceId}:${entry.versionId}`, 'book-open', 'quiet')}</article>`).join('') : empty('The proposal has no matching evidence in this workspace.')}
+        <blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, entry.scope === 'released' ? `package:${entry.sourceId}` : `evidence:${entry.sourceId}:${entry.versionId}`, 'book-open', 'quiet')}</article>`).join('') : empty('The proposal has no matching evidence in this workspace.')}
       <h3 class="subheading">Questions for reviewers</h3><p>Which cited conditions apply to this proposal? Are relevant records missing or under review?</p>
     </section>` : ''}`;
 }
@@ -282,8 +295,9 @@ function preflight() {
 function render() {
   if (!state) return;
   const page = selectedPage();
-  const label = nav.find(([id]) => id === page)[1];
-  const group = navGroups.find(([, entries]) => entries.some(([id]) => id === page))?.[0];
+  const label = visibleNav().find(([id]) => id === page)[1];
+  const groups = visibleGroups();
+  const group = groups.find(([, entries]) => entries.some(([id]) => id === page))?.[0];
   const navLink = ([id, name, glyph]) => `<a href="#${id}" ${id === page ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${name}</span>${id === 'reviews' && pending().length ? `<small class="nav-count">${pending().length}</small>` : ''}</a>`;
   document.title = `${label} · Neural Nexus`;
   const views = {
@@ -291,18 +305,82 @@ function render() {
     radar: () => `${heading('PROACTIVE DISCOVERY', 'ECHO Radar', 'Discover relevant historical incidents when a different project reports a similar issue.')}
       <section class="panel section">${state.discoveries.length ? state.discoveries.map((item) => radarCard(item)).join('') : empty('Add an incident report and a related issue from a different project.')}</section>`,
     ci: () => changesView(false), reviews: () => changesView(true), preflight,
+    prism: () => '<div id="prism-workspace"><p role="status">Loading departmental sharing…</p></div>',
     timeline: () => `${heading('AUDIT HISTORY', 'Knowledge Timeline', 'Follow source versions, review decisions, and discovery feedback.')}${state.events.length ? `<section class="panel section"><ol class="events">${timelineRows(state.events)}</ol></section>` : empty('There is no recorded activity yet.')}`,
   };
   root.innerHTML = `<div class="layout"><aside id="workspace-sidebar" class="sidebar ${mobileOpen ? 'mobile-open' : ''}">
     <a href="#overview" class="brand"><div class="brand-mark">${icon('network')}</div><span>Neural Nexus<small>LIVING MEMORY</small></span></a>
-    <nav aria-label="Workspace navigation">${navLink(overviewLink)}${navGroups.map(([name, entries]) => `<div class="nav-group" role="group" aria-label="${name}"><p class="nav-label">${name}</p>${entries.map(navLink).join('')}</div>`).join('')}</nav>
+    <nav aria-label="Workspace navigation">${navLink(overviewLink)}${groups.map(([name, entries]) => `<div class="nav-group" role="group" aria-label="${name}"><p class="nav-label">${name}</p>${entries.map(navLink).join('')}</div>`).join('')}</nav>
     <div class="side-foot"><div class="workspace-icon">${icon(state.demo ? 'sparkles' : 'shield-check')}</div><div><strong>${state.demo ? 'Demo workspace' : esc(state.actor)}</strong><small>${state.demo ? 'Synthetic data' : esc(state.role)}</small></div></div>
   </aside>${mobileOpen ? '<button class="mobile-backdrop" data-action="menu" tabindex="-1" aria-label="Close menu"></button>' : ''}
     <div class="content"><header class="topbar"><div class="crumb"><button class="button mobile-menu" data-action="menu" aria-controls="workspace-sidebar" aria-expanded="${mobileOpen}">${icon('menu')}Menu</button><span>${esc(group ?? 'Workspace')}</span>${icon('chevron-right')}<strong>${esc(label)}</strong></div><div class="top-status">${state.demo ? pill('Synthetic demo', 'violet') : button('Sign out', 'logout', 'x', 'quiet')}</div></header>
     <main id="main" tabindex="-1" ${mobileOpen ? 'inert' : ''}>${views[page]()}</main><footer>Neural Nexus <span>TRIVORA · Project Echo</span></footer></div></div>`;
+  if (page === 'prism') void loadPrism();
+}
+
+async function loadPrism(identity = session, refresh = false) {
+  const target = document.querySelector('#prism-workspace');
+  if (!target) return;
+  const actor = { id: state.actor, department: state.department, role: state.role };
+  const read = ++prismRead;
+  try {
+    const view = await api(`prism?purpose=${deliveryPurpose}`, { identity });
+    if (!target.isConnected || read !== prismRead) return;
+    const html = renderPrism({ actor, state: view });
+    if (!refresh || !target.querySelector('[data-live-release]')) {
+      target.innerHTML = html;
+    } else {
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      for (const update of template.content.querySelectorAll('[data-live-release]')) {
+        const current = target.querySelector(`[data-live-release="${update.dataset.liveRelease}"]`);
+        // Keep keyboard focus when neither the release nor the recommendation changed.
+        if (current && current.innerHTML !== update.innerHTML) current.replaceWith(update);
+      }
+    }
+  } catch (error) {
+    if (identity.signal.aborted || !target.isConnected || read !== prismRead) return;
+    target.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
+  }
+}
+
+async function refreshVisibleReleases() {
+  if (!state?.prism || document.hidden) return;
+  if (selectedPage() === 'prism') void loadPrism(session, true);
+  const current = response;
+  const packageDialog = dialog.open && dialog.dataset.packageId;
+  const ids = new Set(current?.citations.filter(({ scope }) => scope === 'released').map(({ sourceId }) => sourceId));
+  if (packageDialog) ids.add(packageDialog);
+  if (!ids.size) return;
+  const identity = session;
+  const unavailable = await Promise.all([...ids].map(async (id) => {
+    try {
+      await api(`prism/packages/${id}?purpose=${deliveryPurpose}`, { identity });
+      return false;
+    } catch {
+      return true;
+    }
+  }));
+  if (identity.signal.aborted || !unavailable.includes(true)) return;
+  if (packageDialog && dialog.dataset.packageId === packageDialog && dialog.open) dialog.close();
+  if (response === current && current?.citations.some(({ scope }) => scope === 'released')) {
+    response = undefined;
+    const previous = root.querySelector('.ask-panel select[name="scope"]');
+    root.querySelector('.answer')?.remove();
+    if (previous) notify('An approved package became unavailable. Search again for current evidence.');
+  }
+}
+
+async function changeDisclosure(path, body, identity) {
+  const result = await api(path, { method: 'POST', body, identity });
+  identity.signal.throwIfAborted();
+  invalidateEvidence();
+  await loadPrism(identity);
+  if (!identity.signal.aborted) notify(`Disclosure ${result.status}.`);
 }
 
 function showDialog(title, body) {
+  delete dialog.dataset.packageId;
   dialog.setAttribute('aria-labelledby', 'dialog-title');
   dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2><button class="button quiet icon-only" data-action="close" aria-label="Close">${icon('x')}</button></div>${body}`;
   if (!dialog.open) dialog.showModal();
@@ -359,6 +437,7 @@ async function act(target, identity) {
   const [action, id, extra] = target.dataset.action.split(':');
   switch (action) {
     case 'reload': return load(identity);
+    case 'refresh-prism': return loadPrism(identity);
     case 'menu': return toggleMenu();
     case 'logout': switchIdentity(''); return showSignIn();
     case 'ingest': return ingestDialog(id);
@@ -369,6 +448,15 @@ async function act(target, identity) {
       identity.signal.throwIfAborted();
       return showDialog(title, `<div class="row-actions">${pill(`Version ${record.number}`, 'violet')}${status(lifecycle)}${button('All versions', `versions:${id}`, 'history', 'quiet')}</div>
       <p>${esc(record.origin)} · Added by ${esc(record.by)} · ${esc(date(record.at))}</p><pre class="evidence-text">${esc(record.text)}</pre><p class="hash">SHA-256 ${esc(record.hash)}</p>`);
+    }
+    case 'package': {
+      const item = await api(`prism/packages/${id}?purpose=${deliveryPurpose}`, { identity });
+      identity.signal.throwIfAborted();
+      const { component, delayDays, scheduleImpact, mitigation } = item.fields;
+      showDialog('Approved delivery package', `<p>Released by ${esc(item.originDepartment)} for delivery planning · Expires ${esc(date(item.expiresAt))}</p>
+        <p>${esc(component)} · ${esc(delayDays)} days of delay · Schedule impact ${esc(scheduleImpact)} · Mitigation ${esc(mitigation)}</p>`);
+      dialog.dataset.packageId = id;
+      return;
     }
     case 'change': selectedChange = id; return navigate('ci');
     case 'select': selectedChange = id; render(); return root.querySelector(`[data-action="select:${id}"]`)?.focus();
@@ -420,6 +508,22 @@ document.addEventListener('click', async (event) => {
     toggleMenu();
     return;
   }
+  const prismAction = event.target.closest('button[data-prism-action]');
+  if (prismAction) {
+    const [action, id] = prismAction.dataset.prismAction.split(':');
+    const identity = session;
+    prismAction.disabled = true;
+    try {
+      const revoke = action === 'revoke';
+      await changeDisclosure(`prism/disclosures/${id}/${revoke ? 'revoke' : 'review'}`,
+        revoke ? {} : { outcome: action === 'approve' ? 'approved' : 'rejected' }, identity);
+    } catch (error) {
+      if (!identity.signal.aborted) notify(error.message, true);
+    } finally {
+      prismAction.disabled = false;
+    }
+    return;
+  }
   const target = event.target.closest('button[data-action]');
   if (!target) return;
   const identity = session;
@@ -439,7 +543,7 @@ document.addEventListener('change', (event) => {
 });
 
 document.addEventListener('submit', async (event) => {
-  const form = event.target.closest('form[data-form]');
+  const form = event.target.closest('form[data-form], form[data-prism]');
   if (!form) return;
   event.preventDefault();
   const data = new FormData(form);
@@ -451,14 +555,21 @@ document.addEventListener('submit', async (event) => {
   submits.forEach((entry) => entry.disabled = true);
   form.setAttribute('aria-busy', 'true');
   try {
-    if (form.dataset.form === 'login') {
+    if (form.dataset.prism === 'propose') {
+      const { sourceId, recipientDepartment, component, delayDays, scheduleImpact, mitigation, expiresAt } = Object.fromEntries(data);
+      await changeDisclosure('prism/disclosures', {
+        sourceId, recipientDepartment, purpose: deliveryPurpose, expiresAt: new Date(expiresAt).toISOString(),
+        fields: { component, delayDays: Number(delayDays), scheduleImpact, mitigation },
+      }, identity);
+    } else if (form.dataset.form === 'login') {
       switchIdentity(data.get('token').trim());
       root.innerHTML = '<main class="login"><p role="status">Loading workspace…</p></main>';
       await load(session);
     } else if (form.dataset.form === 'ask') {
       const query = data.get('query').trim();
+      const scope = data.get('scope');
       const result = await api('ask', {
-        method: 'POST', body: { query, followup: question, history: data.has('history'), useModel: data.has('model') }, identity, signal,
+        method: 'POST', body: { query, followup: question, history: data.has('history'), useModel: data.has('model'), ...(scope === 'released' && { purpose: deliveryPurpose }) }, identity, signal,
       });
       signal.throwIfAborted();
       response = result;
@@ -467,6 +578,7 @@ document.addEventListener('submit', async (event) => {
         render();
         const nextForm = root.querySelector('[data-form="ask"]');
         nextForm.elements.history.checked = data.has('history');
+        if (nextForm.elements.scope) nextForm.elements.scope.value = scope;
         if (nextForm.elements.model) nextForm.elements.model.checked = data.has('model');
         document.querySelector('#question').focus();
       }
@@ -524,6 +636,7 @@ document.addEventListener('submit', async (event) => {
   }
 });
 
+addEventListener('focus', () => void refreshVisibleReleases());
 addEventListener('hashchange', () => {
   mobileOpen = false;
   render();

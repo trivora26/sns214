@@ -29,6 +29,11 @@ try {
   } else {
     console.log('Demo schema skipped: role neural_nexus_demo_app does not exist (see db/002_demo.sql).');
   }
+  const prism = await client.query("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'neural_nexus_prism_app'");
+  if (prism.rowCount || process.argv.includes('--require-prism')) {
+    await apply('003_prism.sql');
+    console.log('ECHO PRISM vault and projection schemas applied.');
+  }
 } finally {
   await client.end();
 }

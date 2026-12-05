@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { demo, demoChangeText, demoContributor, demoReviewer, feedback, findEvidence, getSource, ingest, kinds, Problem, review, versionStatus } from './domain.js';
 import { defaultStore } from './store.js';
 import { answer, modelConfig } from './model.js';
+import { departments, proposeDisclosure, reviewDisclosure, revokeDisclosure } from './prism.js';
+import { createPrismStore, prismPurpose } from './prism-store.js';
+import { components, releasedDiscoveries, releasedEvidence } from './prism-evidence.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5_000_000, files: 1, fields: 12, fieldSize: 60_000 } });
@@ -63,11 +66,14 @@ async function extract(req) {
   return { ...metadata, text: text.replaceAll('\0', '').toWellFormed(), origin: originalname.slice(0, 180).toWellFormed() };
 }
 
-export function createApp(env = process.env, store = defaultStore(env)) {
+export function createApp(env = process.env, store) {
   const app = express();
   const isDemo = env.DEMO_MODE !== 'false';
   const cloud = env.CLOUD_DEMO === 'true';
   const secure = env.NODE_ENV === 'production' || cloud;
+  const prism = env.PRISM_MODE === 'true';
+  if (prism && (isDemo || cloud || !env.PRISM_DATABASE_URL)) throw new Error('PRISM requires a private runtime and PRISM_DATABASE_URL.');
+  store ??= prism ? createPrismStore(env.PRISM_DATABASE_URL) : defaultStore(env);
   if (env.TRUST_PROXY === '1') app.set('trust proxy', 1);
   if (cloud && !isDemo) throw new Error('The hosted deployment serves only the synthetic demo.');
   if (secure && isDemo && env.DATABASE_URL) throw new Error('Use a separate store for public synthetic demos.');
@@ -78,11 +84,20 @@ export function createApp(env = process.env, store = defaultStore(env)) {
   }
   const key = env.DEMO_SESSION_SECRET || randomBytes(32).toString('hex');
   const configured = JSON.parse(env.NEXUS_ACCOUNTS || '[]');
-  if (!isDemo && (!env.DATABASE_URL || !configured.length || configured.some((actor) =>
-    !actor.id || !/^[a-zA-Z0-9_-]{1,80}$/.test(actor.workspace || '') || !/^[a-f0-9]{64}$/.test(actor.tokenHash || '') || !['reviewer', 'contributor'].includes(actor.role)))) {
+  const roles = prism ? ['reviewer', 'contributor', 'reader'] : ['reviewer', 'contributor'];
+  if (!isDemo && (!(prism ? env.PRISM_DATABASE_URL : env.DATABASE_URL) || !Array.isArray(configured)
+    || !configured.length || configured.some((actor) => !actor || typeof actor.id !== 'string'
+      || !actor.id.trim() || actor.id.length > 100 || !/^[a-zA-Z0-9_-]{1,80}$/.test(actor.workspace || '')
+      || !/^[a-f0-9]{64}$/.test(actor.tokenHash || '') || !roles.includes(actor.role)
+      || (prism && !departments.includes(actor.department))))) {
     throw new Error('Private mode requires Postgres and valid NEXUS_ACCOUNTS.');
   }
-  const model = modelConfig(env);
+  if (prism && (new Set(configured.map((actor) => actor.tokenHash)).size !== configured.length
+    || new Set(configured.map((actor) => JSON.stringify([actor.workspace, actor.department, actor.id]))).size !== configured.length)) {
+    throw new Error('PRISM accounts require distinct tokens and departmental identities.');
+  }
+  // Departmental source content stays inside the runtime.
+  const model = prism ? undefined : modelConfig(env);
   const sessionSeconds = Number(env.DEMO_SESSION_TTL_SECONDS ?? demoSessionSeconds);
   if (isDemo && (!Number.isInteger(sessionSeconds) || sessionSeconds < 1 || sessionSeconds > demoSessionSeconds)) {
     throw new Error('DEMO_SESSION_TTL_SECONDS must be an integer between 1 and 86400.');
@@ -145,13 +160,55 @@ export function createApp(env = process.env, store = defaultStore(env)) {
   });
   if (env.CLOUD_DEMO === 'true') app.use('/api', workspaceLimit(150));
   // Demo workspaces are persisted on first access, so IDs are stable everywhere.
-  const withState = (req, fn, write = false) => store.run(req.actor.workspace, fn,
-    { write, ...(isDemo && { seed: demo, persist: true, expiresAt: req.expiresAt }) });
+  const withState = (req, fn, write = false) => {
+    if (prism && write && req.actor.role === 'reader') throw new Problem(403, 'This account has read-only access.');
+    return store.run(prism ? req.actor : req.actor.workspace, fn,
+      { write, ...(isDemo && { seed: demo, persist: true, expiresAt: req.expiresAt }) });
+  };
+  function requirePrism() {
+    if (!prism) throw new Problem(404, 'API route does not exist.');
+  }
+  function packagePurpose(value) {
+    if (value !== prismPurpose) throw new Problem(400, 'Select the delivery-planning purpose.');
+    return value;
+  }
   // Demo visitors review as one synthetic identity and propose as another.
   const proposer = (req) => isDemo ? { ...demoContributor, workspace: req.actor.workspace } : req.actor;
   app.get('/api/state', async (req, res) => {
-    const state = await withState(req, (workspace) => workspace);
-    res.json({ ...state, demo: isDemo, storage: store.kind, role: req.actor.role, actor: req.actor.id, kinds, model: model?.name ?? null });
+    const { disclosures, ...state } = await withState(req, (workspace) => workspace);
+    res.json({ ...state, ...(prism && { prism: true, department: req.actor.department }), demo: isDemo, storage: store.kind, role: req.actor.role, actor: req.actor.id, kinds, model: model?.name ?? null });
+  });
+  app.get('/api/prism', async (req, res) => {
+    requirePrism();
+    packagePurpose(req.query.purpose);
+    const view = await store.run(req.actor, (vault, incoming) => ({
+      sources: vault.sources.map(({ id, title }) => ({ id, title })),
+      outgoing: vault.disclosures ?? [], incoming, departments, components,
+      discoveries: releasedDiscoveries(vault, incoming),
+    }), { includeReleased: true });
+    res.json(view);
+  });
+  app.get('/api/prism/packages/:id', async (req, res) => {
+    requirePrism();
+    const purpose = packagePurpose(req.query.purpose);
+    const missing = () => new Problem(404, 'Package does not exist.');
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(req.params.id)) throw missing();
+    const [item] = await store.released(req.actor, purpose, req.params.id);
+    if (!item) throw missing();
+    res.json(item);
+  });
+  app.post('/api/prism/disclosures', async (req, res) => {
+    requirePrism();
+    if (!components.includes(req.body?.fields?.component)) throw new Problem(400, 'Select a component from the approved catalog.');
+    res.status(201).json(await withState(req, (vault) => proposeDisclosure(vault, req.actor, req.body), true));
+  });
+  app.post('/api/prism/disclosures/:id/review', async (req, res) => {
+    requirePrism();
+    res.json(await withState(req, (vault) => reviewDisclosure(vault, req.actor, req.params.id, req.body), true));
+  });
+  app.post('/api/prism/disclosures/:id/revoke', async (req, res) => {
+    requirePrism();
+    res.json(await withState(req, (vault) => revokeDisclosure(vault, req.actor, req.params.id), true));
   });
   app.post('/api/ingest', upload.single('file'), async (req, res) => {
     const input = await extract(req);
@@ -191,7 +248,11 @@ export function createApp(env = process.env, store = defaultStore(env)) {
     if (typeof query !== 'string' || !query.trim() || query.length > 1000 || typeof followup !== 'string' || followup.length > 1000) {
       throw new Problem(400, 'Enter a question of up to 1,000 characters.');
     }
-    const evidence = await withState(req, (state) => findEvidence(state, query, { followup, history: history === true }));
+    if (prism && req.body.purpose != null) {
+      const packages = await store.released(req.actor, packagePurpose(req.body.purpose));
+      return res.json(await answer(query, releasedEvidence(packages, query)));
+    }
+    const evidence = await withState(req, (state) => findEvidence(state, query, { followup, history: history === true, includeRejected: !prism }));
     res.json(await answer(followup ? `Previous question: ${followup}\nCurrent question: ${query}` : query, evidence, useModel === true ? model : undefined));
   });
   app.post('/api/preflight', async (req, res) => {
