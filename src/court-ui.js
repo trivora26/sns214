@@ -500,6 +500,8 @@ function findMissingList(detail) {
 }
 
 function resolveActorModel(actorId, record, invocations) {
+  // Judge assessments carry the model as { provider, id }; other records as two strings.
+  if (record?.model?.id) return `${record.model.provider} · ${record.model.id}`;
   if (record?.model) return record.provider ? `${record.provider} · ${record.model}` : record.model;
   const inv = invocations.find((entry) => entry.actor === actorId || entry.task === actorId);
   if (inv?.model) return inv.provider ? `${inv.provider} · ${inv.model}` : inv.model;
