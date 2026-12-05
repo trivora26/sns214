@@ -1,8 +1,13 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test, expect } from '@playwright/test';
 import { createApp } from '../../src/server.js';
 import { createPrismStore } from '../../src/prism-store.js';
+
+const demoEnv = (database) => ({
+  DEMO_MODE: 'false', PRISM_MODE: 'true', PRISM_DEMO_LOGIN: 'true', PRISM_DATABASE_URL: database,
+  PRISM_DEMO_SESSION_SECRET: randomBytes(32).toString('hex'), PRISM_DEMO_WORKSPACE: `prism-demo-${randomUUID()}`,
+});
 
 for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'desktop', width: 1440, height: 900 }]) {
   test(`${viewport.name} PRISM workspace approves, finds and revokes a delivery package across same-tab identities`, async ({ page }) => {
@@ -11,32 +16,18 @@ for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'de
     test.skip(!database && !hosted, 'Requires a local restricted PRISM database or an isolated hosted preview.');
     test.skip(Boolean(process.env.DEMO_BASE_URL) && !hosted, 'The legacy demo serves a separate test suite.');
     if (hosted) test.setTimeout(120_000);
-    const workspace = `prism-browser-${randomUUID()}`;
-    const accounts = [
-      ['buyer', 'procurement', 'contributor'], ['reviewer', 'procurement', 'reviewer'], ['planner', 'production', 'contributor'],
-    ].map(([id, department, role]) => {
-      const token = randomBytes(32).toString('hex');
-      return { id, department, role, workspace, token, tokenHash: createHash('sha256').update(token).digest('hex') };
-    });
-    const [buyer, reviewer, planner] = hosted ? ['BUYER', 'REVIEWER', 'PLANNER'].map((id) => {
-      const token = process.env[`PRISM_${id}_TOKEN`];
-      if (!token) throw new Error('A preview account token is missing.');
-      return { token };
-    }) : accounts;
+    const run = randomUUID();
     const store = hosted ? undefined : createPrismStore(database);
-    const server = hosted ? undefined : createApp({
-      DEMO_MODE: 'false', PRISM_MODE: 'true', PRISM_DATABASE_URL: database,
-      NEXUS_ACCOUNTS: JSON.stringify(accounts.map(({ token, ...account }) => account)),
-    }, store).listen(0, '127.0.0.1');
+    const server = hosted ? undefined : createApp(demoEnv(database), store).listen(0, '127.0.0.1');
     if (server) await once(server, 'listening');
     const base = hosted ?? `http://127.0.0.1:${server.address().port}/`;
-    const title = `Private procurement ledger ${workspace.slice(-8)}`;
+    const title = `Private procurement ledger ${run.slice(-8)}`;
     try {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto(new URL('/#prism', base).href);
-      const signIn = async (account) => {
-        await page.getByLabel('Access token').fill(account.token);
-        await page.getByRole('button', { name: 'Open workspace' }).click();
+      const signIn = async (role) => {
+        await page.getByRole('button', { name: `Continue as ${role}` }).click();
+        await expect(privacy).toBeVisible();
       };
       const signOut = () => page.getByRole('button', { name: 'Sign out' }).click();
       const navigate = async (label) => {
@@ -44,9 +35,13 @@ for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'de
         await page.getByRole('link', { name: label, exact: true }).click();
       };
       const privacy = page.getByRole('heading', { name: 'Privacy Control Center' });
+      const [buyer, reviewer, planner] = ['Procurement Buyer', 'Independent Reviewer', 'Production Planner'];
       const outgoing = page.getByRole('article').filter({ has: page.getByRole('heading', { name: `${title} → production` }) });
+      await expect(page.getByRole('heading', { name: 'NEURAL NEXUS' })).toBeVisible();
+      await expect(page.getByLabel('Access token')).toHaveCount(0);
+      await expect(page.locator('input')).toHaveCount(0);
+      await assertWidth();
       await signIn(buyer);
-      await expect(privacy).toBeVisible();
       await navigate('Knowledge Library');
       await page.getByRole('button', { name: 'Add source' }).click();
       await page.getByLabel('Title').fill(title);
@@ -68,6 +63,7 @@ for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'de
       await signOut();
       await signIn(reviewer);
       await outgoing.getByRole('button', { name: 'Approve', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Confirm approval' }).click();
       await expect(outgoing.getByText('approved · delivery-planning', { exact: false })).toBeVisible();
       await signOut();
       await signIn(planner);
@@ -87,6 +83,7 @@ for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'de
       await signOut();
       await signIn(reviewer);
       await outgoing.getByRole('button', { name: 'Revoke', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Confirm revocation' }).click();
       await expect(outgoing.getByText('revoked · delivery-planning', { exact: false })).toBeVisible();
       await signOut();
       await signIn(planner);
@@ -101,3 +98,89 @@ for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'de
     }
   });
 }
+
+test('switching demo identity clears the previous one and ignores its late replies', async ({ page, context }) => {
+  const database = process.env.TEST_PRISM_DATABASE_URL;
+  const hosted = process.env.PRISM_PREVIEW_APP;
+  test.skip(!database && !hosted, 'Requires a local restricted PRISM database or an isolated hosted preview.');
+  test.skip(Boolean(process.env.DEMO_BASE_URL) && !hosted, 'The legacy demo serves a separate test suite.');
+  if (hosted) test.setTimeout(120_000);
+  const store = hosted ? undefined : createPrismStore(database);
+  const server = hosted ? undefined : createApp(demoEnv(database), store).listen(0, '127.0.0.1');
+  if (server) await once(server, 'listening');
+  const base = hosted ?? `http://127.0.0.1:${server.address().port}/`;
+  await page.addInitScript(() => {
+    window.latePainted = false;
+    new MutationObserver(() => {
+      if (document.body?.textContent.includes('Buyer private late answer.')) window.latePainted = true;
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+    const original = window.fetch.bind(window);
+    // Deliver the late reply even though the page aborted it.
+    window.fetch = (input, options) => typeof options?.body === 'string' && options.body.includes('late buyer question')
+      ? original(input, { ...options, signal: undefined })
+      : original(input, options);
+  });
+  let started;
+  const requested = new Promise((resolve) => { started = resolve; });
+  let deliver;
+  const released = new Promise((resolve) => { deliver = resolve; });
+  await page.route('**/api/ask', async (route) => {
+    const late = route.request().postDataJSON().query === 'late buyer question';
+    if (late) { started(); await released; }
+    return route.fulfill({ json: { mode: 'extractive', answer: late ? 'Buyer private late answer.' : 'Buyer private answer.' } });
+  });
+  const signIn = async (target, role) => {
+    await target.getByRole('button', { name: `Continue as ${role}` }).click();
+    await expect(target.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  };
+  const ask = async (question) => {
+    await page.getByLabel('Your question').fill(question);
+    await page.getByRole('button', { name: 'Search evidence' }).click();
+  };
+  try {
+    await page.goto(base);
+    await signIn(page, 'Procurement Buyer');
+    await page.getByRole('link', { name: 'Decision Preflight' }).click();
+    await page.getByLabel('Proposed decision').fill('Private buyer draft');
+    await page.getByRole('link', { name: 'Ask Nexus' }).click();
+    await ask('first buyer question');
+    await expect(page.getByText('Buyer private answer.')).toBeVisible();
+    await ask('late buyer question');
+    await requested;
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('heading', { name: 'NEURAL NEXUS' })).toBeVisible();
+    await expect(page.getByText('Buyer private answer.')).toHaveCount(0);
+    await signIn(page, 'Production Planner');
+    await expect(page.getByText('Synthetic Production Planner')).toBeVisible();
+    const lateReply = page.waitForResponse((response) => response.request().postData()?.includes('late buyer question'));
+    deliver();
+    await lateReply;
+    await page.getByRole('link', { name: 'Ask Nexus' }).click();
+    await expect(page.getByText('Buyer private answer.')).toHaveCount(0);
+    await expect(page.getByText('Buyer private late answer.')).toHaveCount(0);
+    expect(await page.evaluate(() => window.latePainted)).toBe(false);
+    await page.getByRole('link', { name: 'Decision Preflight' }).click();
+    await expect(page.getByLabel('Proposed decision')).toHaveValue('');
+    await page.getByRole('link', { name: 'Knowledge Library' }).click();
+    await expect(page.getByRole('button', { name: 'Add source' })).toHaveCount(0);
+
+    // Another tab switches identity; this page must drop what it was showing.
+    const other = await context.newPage();
+    await other.goto(base);
+    await other.getByRole('button', { name: 'Sign out' }).click();
+    await signIn(other, 'Independent Reviewer');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByRole('heading', { name: 'NEURAL NEXUS' })).toBeVisible();
+    await expect(page.getByText('Synthetic Production Planner')).toHaveCount(0);
+    // A reload cannot restore a signed-out session.
+    await other.getByRole('button', { name: 'Sign out' }).click();
+    await expect(other.getByRole('button', { name: 'Continue as Procurement Buyer' })).toBeEnabled();
+    await other.reload();
+    await expect(other.getByRole('button', { name: 'Continue as Procurement Buyer' })).toBeVisible();
+    await expect(other.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  } finally {
+    deliver();
+    if (server) await new Promise((resolve) => server.close(resolve));
+    await store?.close();
+  }
+});

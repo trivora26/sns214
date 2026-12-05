@@ -124,6 +124,7 @@ test('invalidates earlier Ask and Preflight results after approving a Memory PR'
   }
   await page.getByLabel('Review rationale').fill('Revalidated the decisions using the current evidence.');
   await page.getByRole('button', { name: 'Approve and apply' }).click();
+  await page.getByRole('button', { name: 'Confirm approval' }).click();
   await expect(page.getByText('Approved guidance is now current.')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('link', { name: 'Ask Nexus' }).click();
   const lateReply = page.waitForResponse((response) => response.request().postData()?.includes('late approval query'));

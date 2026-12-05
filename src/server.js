@@ -12,6 +12,7 @@ import { answer, modelConfig } from './model.js';
 import { departments, proposeDisclosure, reviewDisclosure, revokeDisclosure } from './prism.js';
 import { createPrismStore, prismPurpose } from './prism-store.js';
 import { components, releasedDiscoveries, releasedEvidence } from './prism-evidence.js';
+import { createDemoLogin } from './demo-login.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5_000_000, files: 1, fields: 12, fieldSize: 60_000 } });
@@ -83,9 +84,10 @@ export function createApp(env = process.env, store) {
     throw new Error('A durable demo requires a DEMO_SESSION_SECRET of at least 32 characters.');
   }
   const key = env.DEMO_SESSION_SECRET || randomBytes(32).toString('hex');
+  const demoLogin = env.PRISM_DEMO_LOGIN === 'true' ? createDemoLogin(env, store, { secure }) : undefined;
   const configured = JSON.parse(env.NEXUS_ACCOUNTS || '[]');
   const roles = prism ? ['reviewer', 'contributor', 'reader'] : ['reviewer', 'contributor'];
-  if (!isDemo && (!(prism ? env.PRISM_DATABASE_URL : env.DATABASE_URL) || !Array.isArray(configured)
+  if (!isDemo && !demoLogin && (!(prism ? env.PRISM_DATABASE_URL : env.DATABASE_URL) || !Array.isArray(configured)
     || !configured.length || configured.some((actor) => !actor || typeof actor.id !== 'string'
       || !actor.id.trim() || actor.id.length > 100 || !/^[a-zA-Z0-9_-]{1,80}$/.test(actor.workspace || '')
       || !/^[a-f0-9]{64}$/.test(actor.tokenHash || '') || !roles.includes(actor.role)
@@ -140,9 +142,15 @@ export function createApp(env = process.env, store) {
   if (env.CLOUD_DEMO !== 'true') {
     app.use('/api', rateLimit({ windowMs: 60_000, limit: 150, standardHeaders: 'draft-8', legacyHeaders: false }));
   }
-  app.use('/api', express.json({ limit: '72kb' }), (req, res, next) => {
+  app.use('/api', express.json({ limit: '72kb' }), (req, _res, next) => {
     if (!['GET', 'HEAD'].includes(req.method) && req.get('X-Nexus-Request') !== '1') return next(new Problem(403, 'Use the application to submit this request.'));
-    if (isDemo) {
+    return next();
+  });
+  demoLogin?.mount(app);
+  app.use('/api', async (req, res, next) => {
+    if (demoLogin) {
+      await demoLogin.authenticate(req);
+    } else if (isDemo) {
       const session = demoSession(req, res);
       req.actor = { ...demoReviewer, workspace: session.id };
       req.expiresAt = session.expiresAt;
@@ -176,7 +184,7 @@ export function createApp(env = process.env, store) {
   const proposer = (req) => isDemo ? { ...demoContributor, workspace: req.actor.workspace } : req.actor;
   app.get('/api/state', async (req, res) => {
     const { disclosures, ...state } = await withState(req, (workspace) => workspace);
-    res.json({ ...state, ...(prism && { prism: true, department: req.actor.department }), demo: isDemo, storage: store.kind, role: req.actor.role, actor: req.actor.id, kinds, model: model?.name ?? null });
+    res.json({ ...state, ...(prism && { prism: true, department: req.actor.department }), ...(demoLogin && { session: req.session, identityTitle: req.actor.title }), demo: isDemo, storage: store.kind, role: req.actor.role, actor: req.actor.id, kinds, model: model?.name ?? null });
   });
   app.get('/api/prism', async (req, res) => {
     requirePrism();
@@ -279,7 +287,8 @@ export function createApp(env = process.env, store) {
     if (status >= 500) console.error('Request failed', { code: error.code, name: error.name });
     // Replace the new cookie set for this request too, so a reload starts cleanly.
     if (error.sessionExpired) res.clearCookie(cookieName, cookieOptions);
-    res.status(status).json({ error: status >= 500 ? 'The request failed. Please retry.' : error.message });
+    res.status(status).json({ error: status >= 500 ? 'The request failed. Please retry.' : error.message,
+      ...(demoLogin && status === 401 && { login: 'roles' }) });
   });
   return app;
 }

@@ -17,6 +17,7 @@ test('reviews a changed retry policy through the dashboard', async ({ page, brow
   }
   await page.getByLabel('Review rationale').fill('Updated the three affected records to use two retries.');
   await page.getByRole('button', { name: 'Approve and apply' }).click();
+  await page.getByRole('button', { name: 'Confirm approval' }).click();
   await expect(page.getByText('Approved guidance is now current.')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('link', { name: 'Ask Nexus' }).click();
   await page.getByLabel('Your question').fill('What is the current production retry limit?');

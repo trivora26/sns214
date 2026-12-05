@@ -11,6 +11,10 @@ export default dashboard(createApiAdapter(() => {
     DEMO_MODE: 'false',
     PRISM_MODE: 'true',
     PRISM_DATABASE_URL: process.env.PRISM_DATABASE_URL,
-    NEXUS_ACCOUNTS: process.env.NEXUS_ACCOUNTS,
+    // One-click synthetic identities. The branch check above confines this to the
+    // isolated preview; no bearer accounts are configured here.
+    PRISM_DEMO_LOGIN: 'true',
+    PRISM_DEMO_SESSION_SECRET: process.env.PRISM_DEMO_SESSION_SECRET,
+    PRISM_DEMO_WORKSPACE: process.env.PRISM_DEMO_WORKSPACE,
   });
 }));

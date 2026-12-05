@@ -46,3 +46,11 @@ The legacy selector was rechecked with Ollama `llama3.1:8b`. It selected the cor
 ## Hosted PDF timing
 
 The PRISM preview extracted a one-page synthetic PDF in 2.1 seconds and a 1.11 MB synthetic PDF in 27.8 seconds, both HTTP 200. On the separate P0 preview, Memory PR, Radar and keyboard navigation passed. Its standard Chromium PDF test exceeded the 20-second response budget on two attempts. Direct HTTP and a separate Chromium replay of the same 1.13 MB fixture succeeded in 12.3 and 19.0 seconds. Hosted PDF response time remains variable. These are individual observations.
+
+## Role sign-in (December 5, 2026)
+
+The preview replaced token entry with three one-click synthetic identities: `buyer` (procurement, contributor), `reviewer` (procurement, reviewer) and `planner` (production, read-only). The earlier preview bearer accounts, including HR, are retired; the deployed Functions rejected all four old tokens with HTTP 401. Earlier token-based results above describe the preceding release.
+
+Locally, 39 tests passed with restricted-role PostgreSQL (0 skipped) and 10 Chromium tests passed. On the hosted preview, the two-Function replay and 3 Chromium tests passed. Session expiry was tested locally only. An independent Claude Opus review found no critical or high-severity defect; two low-severity session findings were fixed.
+
+Open limits: anyone with the preview URL can act as any identity and write to the single shared workspace. The sign-in limit (30 per minute) and API limit (150 per minute) are shared by all visitors on each Function instance, so one visitor can exhaust them. Confinement to synthetic data rests on the branch check and workspace naming, not on inspecting stored records.

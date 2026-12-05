@@ -61,8 +61,30 @@ export function createPrismStore(url) {
     return rows;
   }
 
+  // Demo-login sessions, scoped to the organization by row-level security.
+  const sessions = (workspace, fn) => transaction({ workspace, department: '' }, '', fn);
+
   return {
     kind: 'postgres-prism', check, close: () => pool.end(),
+    openSession(workspace, id, identity, seconds) {
+      return sessions(workspace, async (client) => {
+        await client.query('DELETE FROM neural_nexus_prism.sessions WHERE expires_at <= statement_timestamp()');
+        await client.query(`INSERT INTO neural_nexus_prism.sessions (id, organization, identity, expires_at)
+          VALUES ($1, $2, $3, now() + make_interval(secs => $4))`, [id, workspace, identity, seconds]);
+      });
+    },
+    session(workspace, id) {
+      return sessions(workspace, async (client) => (await client.query(
+        'SELECT identity FROM neural_nexus_prism.sessions WHERE id = $1 AND organization = $2 AND expires_at > statement_timestamp()',
+        [id, workspace])).rows[0]?.identity);
+    },
+    closeSession(workspace, id) {
+      return sessions(workspace, async (client) => {
+        if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
+          await client.query('DELETE FROM neural_nexus_prism.sessions WHERE id = $1 AND organization = $2', [id, workspace]);
+        }
+      });
+    },
     run(actor, fn, { write = false, includeReleased = false } = {}) {
       return transaction(actor, includeReleased ? prismPurpose : '', async (client) => {
         const key = [actor.workspace, actor.department];
