@@ -70,7 +70,7 @@ export async function invokeProvider(entry, { adaption, request, instructions, i
   const hosted = entry.provider === 'adaption';
   const url = hosted ? adaption.endpoint : 'http://127.0.0.1:11434/api/chat';
   const body = hosted ? {
-    model: entry.id, instructions, input, store: false, temperature: 0, max_output_tokens: 2400,
+    model: entry.id, instructions, input, store: false, temperature: 0, max_output_tokens: 8000,
   } : {
     model: entry.id, stream: false, format: 'json',
     messages: [{ role: 'system', content: instructions }, { role: 'user', content: input }],

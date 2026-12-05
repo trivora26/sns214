@@ -6,7 +6,8 @@ import { roles } from './roles.js';
 const defaultHourly = 120;
 const windowMs = 60_000;
 const retryLimit = 2;
-const attemptTimeoutMs = 4000;
+// Real models take several seconds for a full structured opinion.
+const attemptTimeoutMs = 60_000;
 const circuitThreshold = 5;
 export const caseCallLimit = 60;
 export const judgeCallReserve = 12;

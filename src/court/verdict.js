@@ -27,9 +27,9 @@ export function aggregate(assessments, securityRisks, brief) {
   let decision;
   let gate;
   if (risks.some(critical)) [decision, gate] = ['REJECTED', 'critical_security_or_privacy'];
+  else if (panel.filter((judge) => judge.decision === 'REJECTED').length >= rules.rejectVotes) [decision, gate] = ['REJECTED', 'two_judges_reject'];
   else if (spread >= rules.judgeSpread) [decision, gate] = ['DEFERRED', 'judge_score_spread'];
   else if (panel.some((judge) => judge.subscores.evidence < rules.individualEvidenceFloor)) [decision, gate] = ['DEFERRED', 'judge_evidence_below_minimum'];
-  else if (panel.filter((judge) => judge.decision === 'REJECTED').length >= rules.rejectVotes) [decision, gate] = ['REJECTED', 'two_judges_reject'];
   else if (weighted < rules.rejectScore) [decision, gate] = ['REJECTED', 'score_below_minimum'];
   else if (means.evidence < rules.evidenceFloor) [decision, gate] = ['DEFERRED', 'evidence_below_minimum'];
   else if (weighted < rules.approveScore) [decision, gate] = ['DEFERRED', 'score_below_approval'];

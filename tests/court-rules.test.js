@@ -126,3 +126,13 @@ test('Court constrains concurrent inference to four calls', async () => {
   }
   assert.deepEqual(await Promise.all(calls), ['success', 'success', 'success', 'success']);
 });
+
+test('a majority rejection is never softened to a deferral by disagreement or thin evidence', () => {
+  const panel = ['evidence_judge', 'technical_judge', 'strategic_judge'].map((actor, index) => ({
+    actor, decision: index < 2 ? 'REJECTED' : 'APPROVED', score: [20, 25, 90][index],
+    subscores: { evidence: 10, technical: 10, strategic: 10, execution: 10 },
+    strongestFor: 'for', strongestAgainst: 'against', risks: [], conditions: [],
+  }));
+  const verdict = aggregate(panel, [], { objective: 'o', expectedOutcome: 'e' });
+  assert.deepEqual([verdict.decision, verdict.gate], ['REJECTED', 'two_judges_reject']);
+});
