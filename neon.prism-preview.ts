@@ -21,6 +21,8 @@ export default defineConfig({
   },
   functions: {
     prismapp: { name: 'ECHO PRISM preview', source: './cloud/prism-preview.ts', env },
-    prismreview: { name: 'ECHO PRISM acceptance replica', source: './cloud/prism-preview.ts', env },
+    // The replica never receives the optional model provider settings.
+    prismreview: { name: 'ECHO PRISM acceptance replica', source: './cloud/prism-preview.ts',
+      env: Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('ADAPTION_'))) as typeof env },
   },
 });

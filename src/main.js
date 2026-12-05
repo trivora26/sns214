@@ -612,7 +612,7 @@ function askView() {
     <section class="panel ask-panel"><form data-form="ask">
       <div class="field"><label for="question">Your question</label><textarea id="question" name="query" required maxlength="1000" placeholder="What is the current production retry limit?"></textarea></div>
       ${state.prism ? `<div class="field"><label for="ask-scope">Search scope</label><select id="ask-scope" name="scope"><option value="vault" ${askScope === 'vault' ? 'selected' : ''}>My departmental vault</option><option value="released" ${askScope === 'released' ? 'selected' : ''}>Approved delivery packages</option></select></div><p class="hint">Approved packages cover delivery facts only. Historical versions apply to your vault.</p>` : ''}
-      <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}${state.adaption ? `<label class="check"><input type="checkbox" name="adaption"> Explain with Adaption (${esc(state.adaption.model)})</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>
+      <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}${state.adaption ? `<label class="check"><input type="checkbox" name="adaption"> Explain with Adaption (${esc(state.adaption.model)})</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>${state.adaption ? '<p class="hint">Explain with Adaption sends your question and the matched passages to Adaption, an outside AI service. Use made-up text only.</p>' : ''}
       <p class="meta" role="status" data-busy="Searching evidence…"></p>
     </form></section>
     ${response
@@ -765,7 +765,7 @@ function changePanel(change, isReview) {
   const explained = !isReview && state.adaption && explanation?.changeId === change.id
     ? `${adaptionOutcome(explanation.result.adaption, explanation.result.citations ?? [])}${adaptionEvidence(explanation.result.citations ?? [])}` : '';
   const explain = !isReview && state.adaption
-    ? `<section class="explain-block"><div class="section-head"><div><h3>Impact explanation</h3><p class="hint">Adaption explains the changed passages and affected records already visible here. It cannot read outside your vault.</p></div>${button('Explain impact with Adaption', `explain-impact:${change.id}`, 'sparkles')}</div>${explained}</section>` : '';
+    ? `<section class="explain-block"><div class="section-head"><div><h3>Impact explanation</h3><p class="hint">This sends the changed passages and affected records shown here to Adaption, an outside AI service. Use made-up text only.</p></div>${button('Explain impact with Adaption', `explain-impact:${change.id}`, 'sparkles')}</div>${explained}</section>` : '';
   const releaseImpact = pendingReview
     ? (() => {
       const { willInvalidate, mayInvalidate } = releaseChangesOnApproval(change);

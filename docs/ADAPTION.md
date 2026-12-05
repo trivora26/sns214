@@ -125,3 +125,13 @@ Two runs of `node bench/adaption-eval.js` against `gemma-4-31b-it` on 12 synthet
 - The baseline repeats planted strings because it quotes passages the caller may already read. This is not an authorization leak.
 - Invalid output is rejected before it is returned, so a zero invalid-citation count does not measure model accuracy.
 - Provider latency ranged from 0.7 to 3.2 seconds. Two runs are too few to compare quality in general.
+
+## Enabled on the hosted preview: December 5, 2026
+
+The owner asked for it to be switched on. Settings are on the `prismapp` function only; the replica has none. Limit: 20 calls per hour per server process. The interface warns that the question and passages go to Adaption.
+
+Hosted checks: Knowledge CI explanation, a vault question and a released delivery question each returned a cited answer in two consecutive runs; the price question made no model call and showed no private text.
+
+Not met from the review conditions: the key in use was pasted into chat and has not been replaced; no usage cap at the provider is confirmed; retention terms are unread; no hosted outage or revocation-during-call check. Visitors can type their own text, which would be sent if they tick the box.
+
+To switch it off, redeploy the preview functions without the `ADAPTION_*` variables, using `--update-existing`.

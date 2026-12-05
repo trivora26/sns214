@@ -1,6 +1,6 @@
 # Demonstration script
 
-URL: <https://sns214.vercel.app>. About five minutes. All nine steps were rehearsed by browser script against a local seeded copy on December 5, 2026; they have not been timed with a presenter. Every record is fabricated and its title starts with `[Synthetic]`. No model is called; answers are quoted passages. Gmail, GitHub and Drive connectors are **planned, not built**. No learning from use is implemented.
+URL: <https://sns214.vercel.app>. About five minutes. All nine steps were rehearsed by browser script against a local seeded copy on December 5, 2026; they have not been timed with a presenter. Every record is fabricated and its title starts with `[Synthetic]`. Adaption (`gemma-4-31b-it`) is switched on as an opt-in explanation on made-up data; without the tick, answers are quoted passages. Gmail, GitHub and Drive connectors are **planned, not built**. No learning from use is implemented.
 
 ## Before you start (2 minutes)
 
@@ -32,7 +32,8 @@ Anyone with the link can use any role, so do the run in one sitting.
 
 ## Say this if asked
 
-- **AI:** an optional explanation provider is built and switched off. In a small local test it did not find more expected facts than the plain search (3 of 5 against 4 of 5).
+- **AI:** Adaption writes an optional explanation from passages the signed-in role may already read; open the cited passage to check it. In a small local test it did not find more expected facts than the plain search (3 of 5 against 4 of 5), and its answers can vary.
+- **Showing the AI:** at step 1, press **Explain impact with Adaption** (expect: lead time changed from six to eight weeks). At step 5, tick **Explain with Adaption** (expect: 14 days). Step 6 never reaches the model. Each server process allows 20 model calls an hour; do not use them up rehearsing. If it says unavailable, carry on with the quoted passages.
 - **Connectors:** designed only. They need real sign-in first, because this demo lets anyone pick a role.
 - **Learning:** not implemented.
 - **Audit:** refused private questions are not recorded.
