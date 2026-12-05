@@ -17,3 +17,14 @@ The corpus contains 15 synthetic documents. Thirty authored questions include si
 The model selects fewer, more targeted excerpts and omits labelled evidence often enough to retain the deterministic default. Its measured median latency was roughly 509 ms. The benchmark measures local retrieval time and model response time separately from human task duration. The proposed 25% human-time improvement remains untested.
 
 Run `npm run bench` for the default comparison. Set `OLLAMA_MODEL=llama3.1:8b` and run `npm run bench -- --model` for the optional model condition. The raw runs and summaries are in `bench/results/`. The dashboard reads the baseline and contextual values from `bench/results/summary.json`. The dataset is synthetic and informed by the demo scenario. It has no held-out organization, independent citation adjudication, or real-user timing. These results describe the fixture. They provide no general estimate of production answer quality.
+
+## PRISM synthetic delivery smoke fixture
+
+Rerun with `node bench/prism.js`. The 8 historical incident cases and 6 package questions were labelled by the implementer before the first run. They are synthetic diagnostic cases without independent adjudication or a held-out split.
+
+| Track | First run | After matching corrections |
+| --- | --- | --- |
+| Incident matching | 2 true positives, 1 false positive, 1 missed match, 4 true negatives | 2 true positives, 0 false positives, 1 missed match, 5 true negatives |
+| Package questions | 2 answered positives, 1 false positive, 1 missed answer, 2 true negatives | 2 answered positives, 0 false positives, 1 missed answer, 3 true negatives |
+
+Negated delay and a question about another component exposed failures in the first run. Both are covered by the revised matching rules. In both tracks a paraphrase still missed. The raw [first run](../bench/results/prism-smoke-baseline.json) and [rerun](../bench/results/prism-smoke.json) use the same fixture hash. These small in-sample results do not estimate field performance. Isolation, admission, revocation and provenance are tested separately under a restricted database login. NEXUS-BENCH v1 result files are unchanged.

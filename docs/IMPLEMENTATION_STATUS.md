@@ -10,3 +10,16 @@
 | NX-06 | Evaluation | GPT-6.2 Sol | Complete | bench/, EVALUATION.md | 30-question deterministic and local model runs | DeepSeek independent evaluation design |
 | NX-07 | Managed integrations | GPT-6.2 Sol | Pending | src/model.js, OPERATIONS.md | Hosted provider privacy gate tested with fixture | Managed Auth, Realtime, uploaded binary storage, GitHub connector, vector retrieval and reranking pending. Neon Gateway inference needs credits. |
 | NX-08 | Deployment and submission | GPT-6.2 Sol | Complete | README.md, DEMO.md, cloud/, .github/ | Local and live Chromium runs. Source pushed to the supplied private repository. | Public application serves a synthetic session. |
+
+## ECHO PRISM
+
+| Area | Status |
+| --- | --- |
+| Departmental vaults and restricted-role forced RLS | Verified on local PostgreSQL. |
+| Typed delivery release, independent human review, revocation and source-version invalidation | Verified across two locally running instances. |
+| Browser workflow from ingestion to revoked package | Verified in mobile and desktop Chromium, locally and on the private preview. |
+| Cross-instance hosted storage | Verified on two Neon Functions backed by the same restricted pooled database. |
+| Cross-department Radar | Partially implemented. Delivered-package comparison and local incident evidence run deterministically. General semantic matching is pending. |
+| Classification and ingestion | Partially implemented. Parser and source-version provenance are available. Automated ownership and section routing, external connectors, original bytes, OCR, and transcription are pending. |
+| Retrieval models | PRISM extractive paths verified. Hugging Face embeddings and reranking remain unimplemented. Previous local Ollama evidence applies to legacy Ask only. |
+| Communication gaps and NEXUS-BENCH v2 | Not implemented. See [evaluation](EVALUATION.md) for synthetic acceptance and smoke results. |

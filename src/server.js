@@ -156,7 +156,7 @@ export function createApp(env = process.env, store) {
 
   const workspaceLimit = (limit) => rateLimit({
     windowMs: 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false,
-    keyGenerator: (req) => req.actor.workspace,
+    keyGenerator: (req) => prism ? `${req.actor.workspace}/${req.actor.department}` : req.actor.workspace,
   });
   if (env.CLOUD_DEMO === 'true') app.use('/api', workspaceLimit(150));
   // Demo workspaces are persisted on first access, so IDs are stable everywhere.

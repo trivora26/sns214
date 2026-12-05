@@ -40,6 +40,7 @@ jobs:
           MIGRATION_DATABASE_URL: postgres://postgres:nexus_ci_password@127.0.0.1:5432/neural_nexus_test
       - run: npm test
         env:
+          TEST_MIGRATION_DATABASE_URL: postgres://postgres:nexus_ci_password@127.0.0.1:5432/neural_nexus_test
           TEST_DATABASE_URL: postgres://neural_nexus_ci_app:nexus_private_test@127.0.0.1:5432/neural_nexus_test
           TEST_DEMO_DATABASE_URL: postgres://neural_nexus_demo_app:nexus_demo_test@127.0.0.1:5432/neural_nexus_test
           TEST_PRISM_DATABASE_URL: postgres://neural_nexus_prism_app:nexus_prism_test@127.0.0.1:5432/neural_nexus_test

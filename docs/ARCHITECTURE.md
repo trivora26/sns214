@@ -21,3 +21,7 @@ The model adapter accepts retrieved, tenant-scoped excerpts. Local inference is 
 | Directive §11 Knowledge CI | Version diff, deterministic dependency traversal and impact review | Retry-policy 5 → 2 acceptance test |
 | Directive §2 Memory PR | Reviewer-only atomic approval, rejection and audit history | Tenant, role, stale and retry assertions |
 | PDF §5 and §6 Delivery | Cloud deployment, GitHub source, evaluation and demo walkthrough | Live endpoint and repository verification |
+
+## ECHO PRISM departmental memory
+
+The optional private PRISM runtime scopes the existing evidence engine to a separate PostgreSQL vault per organization and department. Approved sharing uses a separate, purpose-restricted table of typed values. The underlying source and review stay within the owner’s vault. Both tables use forced RLS, and version changes and release revocation commit atomically. See [ECHO PRISM architecture](ECHO_PRISM_ARCHITECTURE.md).

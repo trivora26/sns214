@@ -41,3 +41,7 @@ Set `TEST_DATABASE_URL` to a **disposable** PostgreSQL database, run `npm run mi
 - [Research and third-party disclosure](docs/RESEARCH_AND_DIFFERENTIATION.md)
 - [Implementation ledger](docs/IMPLEMENTATION_STATUS.md)
 - [Original TRIVORA brief](PROJECT%20ECHO.pdf)
+
+## Departmental memory with ECHO PRISM
+
+The private PRISM preview gives each department its own evidence vault. A second person reviews releases of typed delivery facts, which another department can inspect, search, and compare with its own incidents. Revocation and approval of a new source version block future access to the old release. See the [architecture](docs/ECHO_PRISM_ARCHITECTURE.md), [privacy controls](docs/PRIVACY_AND_ACCESS_CONTROL.md), and [acceptance record](docs/PRISM_ACCEPTANCE.md).

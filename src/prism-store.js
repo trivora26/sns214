@@ -25,6 +25,7 @@ async function checkBoundary(pool) {
 export function createPrismStore(url) {
   if (!url || decodeURIComponent(new URL(url).username) !== role) throw new Error('Set PRISM_DATABASE_URL to the dedicated PRISM login.');
   const pool = new pg.Pool({ connectionString: url, max: 2, connectionTimeoutMillis: 5000, statement_timeout: 5000, idle_in_transaction_session_timeout: 5000, allowExitOnIdle: true });
+  pool.on('error', (error) => console.error('PRISM idle connection failed', { code: error.code }));
   let ready;
   const check = () => ready ??= checkBoundary(pool).catch((error) => { ready = undefined; throw error; });
 

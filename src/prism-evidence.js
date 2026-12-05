@@ -9,7 +9,10 @@ function packageText({ fields }) {
 
 export function releasedEvidence(packages, query) {
   const scope = empty();
-  scope.sources = packages.map((item) => ({
+  const requestedComponents = new Set(query.toUpperCase().match(/\b[A-Z][A-Z0-9]*-\d+\b/g) ?? []);
+  const relevantPackages = requestedComponents.size
+    ? packages.filter(({ fields }) => requestedComponents.has(fields.component)) : packages;
+  scope.sources = relevantPackages.map((item) => ({
     id: item.id, title: `Approved delivery package · ${item.originDepartment}`, kind: 'report', status: 'active',
     current: item.id, versions: [{ id: item.id, text: packageText(item), number: 1 }],
   }));
@@ -28,7 +31,8 @@ export function releasedDiscoveries(vault, packages) {
       && ['active', 'confirmed valid', 'updated'].includes(source.status));
     const passage = findEvidence({ ...vault, sources: historical }, 'delivery schedule delay shipment', { limit: 10 })
       .find((candidate) => component.test(candidate.quote) && /\b(delivery|shipment|arrival|lead time)\b/i.test(candidate.quote)
-        && /\b(delay(?:s|ed)?|late|missed|disrupt\w*)\b/i.test(candidate.quote));
+        && /\b(delay(?:s|ed)?|late|missed|disrupt\w*)\b/i.test(candidate.quote)
+        && !/\b(?:no|without)\s+(?:a\s+)?(?:delivery\s+|shipment\s+)?(?:delay|disruption)\b|\b(?:not|never)\s+(?:delayed|late)\b/i.test(candidate.quote));
     if (!passage) return [];
     const historicalSource = historical.find((source) => source.id === passage.sourceId);
     return [{

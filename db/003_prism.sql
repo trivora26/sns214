@@ -2,9 +2,9 @@
 DO $role$
 BEGIN
   IF NOT EXISTS (
-    SELECT FROM pg_roles WHERE rolname = 'neural_nexus_prism_app'
+    SELECT FROM pg_roles r WHERE r.rolname = 'neural_nexus_prism_app'
       AND rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
-      AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member = oid)
+      AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid)
   ) THEN
     RAISE EXCEPTION 'PRISM requires a dedicated restricted neural_nexus_prism_app login';
   END IF;
@@ -53,11 +53,20 @@ CREATE INDEX IF NOT EXISTS projection_outbox ON neural_nexus_prism.projections (
 ALTER TABLE neural_nexus_prism.projections ENABLE ROW LEVEL SECURITY;
 ALTER TABLE neural_nexus_prism.projections FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS projection_owner ON neural_nexus_prism.projections;
-CREATE POLICY projection_owner ON neural_nexus_prism.projections TO neural_nexus_prism_app
+CREATE POLICY projection_owner ON neural_nexus_prism.projections FOR SELECT TO neural_nexus_prism_app
   USING (organization = nullif(current_setting('nexus.prism_org', true), '')
-    AND owner_department = nullif(current_setting('nexus.prism_department', true), ''))
-  WITH CHECK (organization = nullif(current_setting('nexus.prism_org', true), '')
     AND owner_department = nullif(current_setting('nexus.prism_department', true), ''));
+DROP POLICY IF EXISTS projection_publish ON neural_nexus_prism.projections;
+CREATE POLICY projection_publish ON neural_nexus_prism.projections FOR INSERT TO neural_nexus_prism_app
+  WITH CHECK (organization = nullif(current_setting('nexus.prism_org', true), '')
+    AND owner_department = nullif(current_setting('nexus.prism_department', true), '')
+    AND valid AND approved_at <= statement_timestamp() + interval '15 seconds');
+DROP POLICY IF EXISTS projection_invalidate ON neural_nexus_prism.projections;
+CREATE POLICY projection_invalidate ON neural_nexus_prism.projections FOR UPDATE TO neural_nexus_prism_app
+  USING (organization = nullif(current_setting('nexus.prism_org', true), '')
+    AND owner_department = nullif(current_setting('nexus.prism_department', true), '') AND valid)
+  WITH CHECK (organization = nullif(current_setting('nexus.prism_org', true), '')
+    AND owner_department = nullif(current_setting('nexus.prism_department', true), '') AND NOT valid);
 DROP POLICY IF EXISTS projection_recipient ON neural_nexus_prism.projections;
 CREATE POLICY projection_recipient ON neural_nexus_prism.projections FOR SELECT TO neural_nexus_prism_app
   USING (organization = nullif(current_setting('nexus.prism_org', true), '')

@@ -1,0 +1,93 @@
+{
+  "fixtureSha256": "0681c782578dfdbca90d16d73c85e19b2e8df4c59c4f02812797204049a0fa9e",
+  "discovery": {
+    "tp": 2,
+    "fp": 1,
+    "fn": 1,
+    "tn": 4,
+    "precision": 0.6666666666666666,
+    "recall": 0.6666666666666666,
+    "cases": [
+      {
+        "id": "same-component-delivery-delay",
+        "expected": true,
+        "observed": true
+      },
+      {
+        "id": "same-component-late-shipment",
+        "expected": true,
+        "observed": true
+      },
+      {
+        "id": "paraphrase",
+        "expected": true,
+        "observed": false
+      },
+      {
+        "id": "different-component",
+        "expected": false,
+        "observed": false
+      },
+      {
+        "id": "same-component-different-cause",
+        "expected": false,
+        "observed": false
+      },
+      {
+        "id": "negated-delay",
+        "expected": false,
+        "observed": true
+      },
+      {
+        "id": "partial-component",
+        "expected": false,
+        "observed": false
+      },
+      {
+        "id": "unrelated-incident",
+        "expected": false,
+        "observed": false
+      }
+    ]
+  },
+  "queries": {
+    "tp": 2,
+    "fp": 1,
+    "fn": 1,
+    "tn": 2,
+    "precision": 0.6666666666666666,
+    "recall": 0.6666666666666666,
+    "cases": [
+      {
+        "id": "direct-delay",
+        "expected": true,
+        "observed": true
+      },
+      {
+        "id": "direct-mitigation",
+        "expected": true,
+        "observed": true
+      },
+      {
+        "id": "delivery-paraphrase",
+        "expected": true,
+        "observed": false
+      },
+      {
+        "id": "different-component",
+        "expected": false,
+        "observed": true
+      },
+      {
+        "id": "contract-pricing",
+        "expected": false,
+        "observed": false
+      },
+      {
+        "id": "unreleased-terms",
+        "expected": false,
+        "observed": false
+      }
+    ]
+  }
+}

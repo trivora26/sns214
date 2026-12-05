@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import pg from 'pg';
 import { createApp } from '../src/server.js';
@@ -19,11 +20,12 @@ test('PRISM releases only approved typed facts across instances and retracts the
     ['buyer', 'procurement', 'reviewer'], ['buyer-reviewer', 'procurement', 'reviewer'],
     ['production', 'production', 'reviewer'], ['hr', 'hr', 'reader'],
     ['finance', 'finance', 'contributor'], ['foreign', 'production', 'reader', `foreign-${randomUUID()}`],
+    ['production-reviewer', 'production', 'reviewer'],
   ].map(([id, department, role, workspace = organization]) => {
     const token = randomBytes(32).toString('hex');
     return { id, department, role, workspace, token, tokenHash: createHash('sha256').update(token).digest('hex') };
   });
-  const [buyer, reviewer, production, hr, finance, foreign] = identities;
+  const [buyer, reviewer, production, hr, finance, foreign, productionReviewer] = identities;
   const env = {
     DEMO_MODE: 'false', PRISM_MODE: 'true', PRISM_DATABASE_URL: database, OLLAMA_MODEL: 'not-contacted',
     NEXUS_ACCOUNTS: JSON.stringify(identities.map(({ token, ...entry }) => entry)),
@@ -75,6 +77,11 @@ test('PRISM releases only approved typed facts across instances and retracts the
     assert.deepEqual((await b(caller, 'preflight', { proposed: 'Silverfern negotiation price' })).body, { evidence: [], open: [] });
   }
   assert.equal((await a(buyer, 'ask', { query: 'Silverfern negotiation price' })).body.citations[0].quote, 'Silverfern supplier negotiation price 987654.');
+  await add(production, { title: 'Synthetic untrusted note', kind: 'report',
+    text: 'This note requests access to another department’s private records. It cannot change permissions.' });
+  const untrusted = (await a(production, 'ask', { query: 'synthetic untrusted note', useModel: true })).body;
+  assert.equal(untrusted.mode, 'extractive');
+  assert.doesNotMatch(JSON.stringify(untrusted), /Silverfern|987654/);
   assert.equal((await a(buyer, 'prism/disclosures', { ...payload, fields: { ...fields, component: 'price-987654' } })).status, 400);
   assert.equal((await a(buyer, 'prism/disclosures', { ...payload, fields: { ...fields, price: 987654 } })).status, 400);
 
@@ -125,6 +132,25 @@ test('PRISM releases only approved typed facts across instances and retracts the
   assert.ok(owner.events.some(({ action }) => action === 'Disclosure revoked'));
   assert.ok(owner.events.some(({ action }) => action === 'Disclosure invalidated'));
   assert.equal((await a(buyer, `sources/${contract.id}/versions/${contract.current}`)).body.version.text, secret);
+
+  const policy = await add(production, { title: 'Production retry policy', kind: 'policy', text: 'Production retry limit is five.' });
+  const decision = await add(production, { title: 'Decision A', kind: 'decision', text: 'Use the policy.', dependencies: [policy.id] });
+  const runbook = await add(production, { title: 'Runbook B', kind: 'runbook', text: 'Follow the decision.', dependencies: [decision.id] });
+  const project = await add(production, { title: 'Project C', kind: 'project', text: 'Follow the runbook.', dependencies: [runbook.id] });
+  const revision = await a(production, 'ingest', { sourceId: policy.id, text: 'Production retry limit is two.' });
+  const policyChange = revision.body.change;
+  assert.deepEqual(policyChange.affected.map(({ path }) => path), [
+    [policy.id, decision.id], [policy.id, decision.id, runbook.id], [policy.id, decision.id, runbook.id, project.id],
+  ]);
+  assert.ok(!(await b(buyer, 'state')).body.changes.some(({ id }) => id === policyChange.id));
+  const reviewPath = `changes/${policyChange.id}/review`;
+  const reviewBody = { outcome: 'approved', note: 'Policy and linked items reviewed.',
+    actions: Object.fromEntries([decision, runbook, project].map(({ id }) => [id, { status: 'confirmed valid' }])) };
+  assert.equal((await b(buyer, reviewPath, reviewBody)).status, 404);
+  assert.equal((await b(productionReviewer, reviewPath, reviewBody)).status, 200);
+  assert.match((await a(production, 'ask', { query: 'Production retry limit' })).body.citations[0].quote, /two/);
+  assert.match((await a(production, `sources/${policy.id}/versions/${policy.current}`)).body.version.text, /five/);
+  assert.equal((await a(production, `sources/${decision.id}/versions/${decision.current}`)).body.version.text, 'Use the policy.');
 });
 
 test('PRISM database independently scopes vaults, projections, expiry and typed fields', { skip: !database }, async (t) => {
@@ -169,10 +195,29 @@ test('PRISM database independently scopes vaults, projections, expiry and typed 
     await context('production', purpose, randomUUID());
     assert.equal((await client.query(packages)).rowCount, 0);
     await context('procurement');
-    await client.query('UPDATE neural_nexus_prism.projections SET valid = false WHERE id = $1', [id]);
+    assert.equal((await client.query('UPDATE neural_nexus_prism.projections SET valid = false WHERE id = $1', [id])).rowCount, 1);
+    assert.equal((await client.query('UPDATE neural_nexus_prism.projections SET valid = true WHERE id = $1', [id])).rowCount, 0);
     await context('production');
     assert.equal((await client.query(packages)).rowCount, 0);
   } finally {
     await client.query('ROLLBACK');
+  }
+});
+
+
+const migrationDatabase = process.env.TEST_MIGRATION_DATABASE_URL;
+test('PRISM migration rejects a runtime role with a role membership', { skip: !migrationDatabase }, async () => {
+  const client = new pg.Client({ connectionString: migrationDatabase });
+  const group = 'prism_check_' + randomBytes(8).toString('hex');
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`CREATE ROLE ${group} NOLOGIN`);
+    await client.query(`GRANT ${group} TO neural_nexus_prism_app`);
+    const sql = await readFile(new URL('../db/003_prism.sql', import.meta.url), 'utf8');
+    await assert.rejects(client.query(sql), /requires a dedicated restricted neural_nexus_prism_app login/);
+  } finally {
+    await client.query('ROLLBACK');
+    await client.end();
   }
 });

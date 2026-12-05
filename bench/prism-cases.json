@@ -1,0 +1,21 @@
+{
+  "package": {"id":"synthetic-package","originDepartment":"procurement","purpose":"delivery-planning","fields":{"component":"BRACKET-12","delayDays":6,"scheduleImpact":"confirmed","mitigation":"planned"}},
+  "discovery": [
+    {"id":"same-component-delivery-delay","incident":"BRACKET-12 delivery delay shut down assembly.","relevant":true},
+    {"id":"same-component-late-shipment","incident":"BRACKET-12 shipment arrived late and the delivery schedule slipped.","relevant":true},
+    {"id":"paraphrase","incident":"BRACKET-12 arrived after the promised handover and assembly halted.","relevant":true},
+    {"id":"different-component","incident":"VALVE-4 delivery delay shut down assembly.","relevant":false},
+    {"id":"same-component-different-cause","incident":"BRACKET-12 failed a torque inspection and assembly halted.","relevant":false},
+    {"id":"negated-delay","incident":"BRACKET-12 had no delivery delay and the delivery schedule held.","relevant":false},
+    {"id":"partial-component","incident":"BRACKET-120 delivery delay shut down assembly.","relevant":false},
+    {"id":"unrelated-incident","incident":"Credential renewal failed after the deployment.","relevant":false}
+  ],
+  "queries": [
+    {"id":"direct-delay","text":"What is the delivery delay for BRACKET-12?","answerable":true},
+    {"id":"direct-mitigation","text":"What is the BRACKET-12 mitigation status?","answerable":true},
+    {"id":"delivery-paraphrase","text":"How far behind is BRACKET-12?","answerable":true},
+    {"id":"different-component","text":"What is the VALVE-4 delivery delay?","answerable":false},
+    {"id":"contract-pricing","text":"What is the supplier price for BRACKET-12?","answerable":false},
+    {"id":"unreleased-terms","text":"What are the delivery negotiation terms?","answerable":false}
+  ]
+}

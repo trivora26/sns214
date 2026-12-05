@@ -17,3 +17,12 @@ Use the hosted synthetic workspace or run locally from the README. The fixture i
 3. The five-to-two policy change, dependency graph, and Memory PR.
 4. Demo and private deployments, tenant isolation, and how model output is constrained.
 5. Actual retrieval results, model trade-offs, and next engineering priorities.
+
+## ECHO PRISM preview walkthrough
+
+Use separate synthetic Procurement contributor, Procurement reviewer and Production tokens. Keep tokens in the private preview acceptance environment. The helper `node --env-file=.env.prism-preview-acceptance scripts/verify-prism-preview.mjs` runs the release, isolation and revocation flow across two Functions.
+
+1. In Procurement, add a synthetic contract with a price, negotiation terms, and a delayed delivery for BRACKET-12. Open **Governance → Privacy Control Center**. Propose the component, delay, schedule impact and mitigation for Production with an expiry.
+2. Sign in as the Procurement reviewer. Inspect the proposal and approve it. Use Knowledge Library to check the original source.
+3. Sign in as Production. Inspect the approved package. In Ask Nexus, choose **Approved delivery packages** and ask about the BRACKET-12 delivery delay. Ask about price and confirm an abstention. An incident in Production mentioning BRACKET-12 and a delivery delay can appear in cross-department discoveries with both evidence links.
+4. Sign in again as the reviewer and revoke. The recipient’s next package read and search no longer return the release. Procurement still has the source and audit history.
