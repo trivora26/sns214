@@ -49,6 +49,9 @@ for (const viewport of [{ name: 'mobile', width: 390, height: 844 }, { name: 'de
 
       const sharingReason = `Owner-only reason ${run.slice(-6)}`;
       await navigate('Sharing');
+      // The proposal form is secondary: one control opens it.
+      await expect(page.getByLabel('Recipient department')).toBeHidden();
+      await page.getByRole('button', { name: 'New release' }).click();
       await page.getByLabel('Recipient department').selectOption('production');
       await page.getByLabel('Private source').selectOption({ label: title });
       await page.getByLabel('Component', { exact: true }).selectOption('BRACKET-12');
@@ -221,6 +224,7 @@ test('pending disclosure card shows honest reviewer context and warnings only wh
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
 
     await navigate('Sharing');
+    await page.getByRole('button', { name: 'New release' }).click();
     await page.getByLabel('Recipient department').selectOption('production');
     await page.getByLabel('Private source').selectOption({ label: title });
     await page.getByLabel('Component', { exact: true }).selectOption('PUMP-7');
@@ -270,6 +274,7 @@ test('overview surfaces pending releases, Memory PR names only releases approval
   const navigate = (target, label) => openPage(target, label);
   const proposeRelease = async (target, sourceTitle, component, delay) => {
     await navigate(target, 'Sharing');
+    await target.getByRole('button', { name: 'New release' }).click();
     await target.getByLabel('Recipient department').selectOption('production');
     await target.getByLabel('Private source').selectOption({ label: sourceTitle });
     await target.getByLabel('Component', { exact: true }).selectOption(component);

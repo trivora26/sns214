@@ -30,6 +30,13 @@ async function openMocked(page, state) {
   await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
 }
 
+// The Briefing keeps the knowledge map behind one control below the stream.
+const showMap = async (page) => {
+  const control = page.getByRole('button', { name: 'Show map' });
+  await expect(control).toHaveAttribute('aria-expanded', 'false');
+  await control.click();
+  await expect(page.getByRole('button', { name: 'Hide map' })).toHaveAttribute('aria-expanded', 'true');
+};
 const noInlineStyle = (page) => page.evaluate(() => document.querySelectorAll('[style]').length);
 const scrollWidth = (page) => page.evaluate(() => document.documentElement.scrollWidth);
 const duplicateNames = (page) => page.evaluate(() => {
@@ -45,6 +52,7 @@ const duplicateNames = (page) => page.evaluate(() => {
 test('knowledge map says so when the vault has no sources, and draws nothing', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openMocked(page, workspace([]));
+  await showMap(page);
   const map = page.locator('.overview-map');
   await expect(map.getByText('No sources to map yet')).toBeVisible();
   await expect(map.locator('svg.map-svg')).toHaveCount(0);
@@ -55,6 +63,7 @@ test('knowledge map says so when the vault has no sources, and draws nothing', a
 test('knowledge map with sources but no links names them and draws no graph', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openMocked(page, workspace([record('s1', 'Synthetic standard one', [], 'policy'), record('s2', 'Synthetic standard two', [], 'policy')]));
+  await showMap(page);
   const map = page.locator('.overview-map');
   await expect(map.getByText(/No dependency links are recorded between these 2 sources/)).toBeVisible();
   await expect(map.getByText('Synthetic standard two')).toBeVisible();
@@ -82,6 +91,7 @@ test('knowledge map draws pending impact first, with a text equivalent, an omitt
   };
   await page.setViewportSize({ width: 1440, height: 900 });
   await openMocked(page, workspace(sources, [change]));
+  await showMap(page);
   const map = page.locator('.overview-map');
   const drawing = map.getByRole('img');
   await expect(drawing).toBeVisible();
@@ -122,6 +132,7 @@ test('knowledge map draws pending impact first, with a text equivalent, an omitt
 test('legacy demo shows four linked records, names three unlinked, and Knowledge CI draws change-to-impact lineage', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
+  await showMap(page);
   const map = page.locator('.overview-map');
   await expect(map.locator('svg .node')).toHaveCount(4);
   const unlinked = map.locator('.map-unlinked');
@@ -219,11 +230,9 @@ test('role selection and sharing carry the boundary illustration without overflo
       await page.getByRole('button', { name: 'Continue as Production Planner' }).click();
       await expect(page.getByRole('heading', { name: 'Privacy Control Center' })).toBeVisible();
       await expect(page.locator('.boundary-section figure.boundary-figure .bstep')).toHaveCount(4);
-      // Below 768 px the explanation is one tap away; it must open, not just exist.
-      if (width < 768) {
-        await expect(page.locator('.boundary-section .bstep').first()).toBeHidden();
-        await page.getByRole('button', { name: 'How sharing works' }).click();
-      }
+      // At every width the explanation is one step away, behind "About this view"; it must open, not just exist.
+      await expect(page.locator('.boundary-section .bstep').first()).toBeHidden();
+      await page.locator('.boundary-section summary', { hasText: 'About this view' }).click();
       for (const step of await page.locator('.boundary-section .bstep').all()) await expect(step).toBeVisible();
       await expect(page.getByText('No released packages available.')).toBeVisible();
       expect(await scrollWidth(page)).toBeLessThanOrEqual(width);
@@ -276,6 +285,7 @@ test('switching identity in one tab leaves no title, ID or reason of the previou
       .map((element) => element.dataset.action.split(':')[1]));
     expect(ids.length).toBeGreaterThanOrEqual(2);
     await navigate('Sharing');
+    await page.getByRole('button', { name: 'New release' }).click();
     await page.getByLabel('Recipient department').selectOption('production');
     await page.getByLabel('Private source').selectOption({ label: upstream });
     await page.getByLabel('Component', { exact: true }).selectOption('BRACKET-12');

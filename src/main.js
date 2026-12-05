@@ -1,8 +1,8 @@
 import './style.css';
-import { renderPrism, packageFields } from './prism-ui.js';
+import { renderPrism, packageFields, ownerTrack, recipientTrack, trackState } from './prism-ui.js';
 import benchmark from '../bench/results/summary.json';
 import { icon, esc, cap, status, tag, dept, deptName, time, notice, empty, inspector, foldToggle } from './ui.js';
-import { boundaryArt, knowledgeMapArt, lineageArt, markChangedWords } from './art.js';
+import { boundaryArt, knowledgeMapArt, lineageArt, lineageModel, markChangedWords, changedWordSnippet } from './art.js';
 
 // Four primary destinations. Memory and Discover hold sub-pages shown as tabs; every
 // sub-page keeps its own hash, so old links still open the same page.
@@ -38,6 +38,8 @@ let mobileOpen = false;
 let askedReleased = false;
 let sidebarCollapsed = false;
 let prismView;
+let mapOpen = false;
+let proposeOpen = false;
 let session = new AbortController();
 let evidenceRequests = new AbortController();
 let releaseRefresh;
@@ -68,6 +70,8 @@ function switchIdentity(next) {
   session = new AbortController();
   invalidateEvidence();
   askedReleased = false;
+  mapOpen = false;
+  proposeOpen = false;
   releasedQuestionsShown.clear();
   clearInterval(releaseRefresh);
   prismRead += 1;
@@ -341,9 +345,10 @@ function attentionSentence(changes, releases) {
 }
 
 function knowledgeMapSection() {
-  const heading = '<div class="section-head"><div><h2>Knowledge map</h2><p class="meta">Your vault’s sources and the dependency links people recorded. Each arrow runs from a source to a record that depends on it.</p></div></div>';
+  const heading = `<div class="section-head"><div><h2>Knowledge map</h2><p class="meta">Recorded links only.</p></div><button type="button" class="button quiet" data-action="disclose:map-body" aria-expanded="${mapOpen}" aria-controls="map-body">${mapOpen ? 'Hide map' : 'Show map'}</button></div>`;
+  const wrap = (html) => `<div id="map-body" class="map-body"${mapOpen ? '' : ' hidden'}>${html}</div>`;
   if (!state.sources.length) {
-    return `<section class="section-block overview-map">${heading}${empty('No sources to map yet', canWrite() ? {
+    return `<section class="section-block overview-map">${heading}${wrap(empty('No sources to map yet', canWrite() ? {
       purpose: 'The map draws the sources in your vault and the dependency links between them.',
       reason: 'This vault has no sources yet.',
       nextAction: 'Add a source, and link later sources to the evidence they rely on.',
@@ -354,17 +359,136 @@ function knowledgeMapSection() {
       reason: 'This vault has no sources yet, and this identity is read only.',
       nextAction: 'Contributors in your department add sources.',
       outcome: 'Linked records appear here once they exist.',
-    })}</section>`;
+    }))}</section>`;
   }
-  return `<section class="section-block overview-map">${heading}${knowledgeMapArt(state)}</section>`;
+  return `<section class="section-block overview-map">${heading}${wrap(knowledgeMapArt(state))}</section>`;
+}
+
+// Briefing stream: one chronological list built only from recorded changes,
+// discoveries, releases this identity may see, and source events.
+const clock = (at) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(at));
+const dayOf = (at) => new Date(at).toLocaleDateString(undefined, { dateStyle: 'long' });
+const sheetButton = (record, action, label, extra = '') => `<button type="button" class="sheet${record?.versions?.length > 1 ? ' sheet-stack' : ''}" data-action="${esc(action)}" aria-label="${esc(label)}">${extra}<span class="sheet-title">${esc(record?.title ?? 'Unavailable record')}</span></button>`;
+
+function fanout(change) {
+  const model = lineageModel(change, source);
+  if (!model) return '';
+  const pendingChange = change.status === 'review required';
+  const children = new Map();
+  for (const edge of model.edges) {
+    if (!children.has(edge.from)) children.set(edge.from, []);
+    if (!children.get(edge.from).includes(edge.to)) children.get(edge.from).push(edge.to);
+  }
+  const placed = new Set([model.root.id]);
+  const branch = (id) => {
+    const kids = (children.get(id) ?? []).filter((kid) => !placed.has(kid));
+    kids.forEach((kid) => placed.add(kid));
+    if (!kids.length) return '';
+    return `<ul>${kids.map((kid) => {
+      const record = source(kid);
+      const node = model.nodes.find((entry) => entry.id === kid);
+      const hitStatus = model.statusOf.get(kid);
+      return `<li>${record ? sheetButton(record, `evidence:${kid}:${record.current}`, `Open ${record.title}`) : '<span class="sheet">Unavailable record</span>'}${!pendingChange && hitStatus ? `<span class="meta">${esc(cap(hitStatus))}</span>` : ''}${node ? branch(kid) : ''}</li>`;
+    }).join('')}</ul>`;
+  };
+  return `<div class="fanout ${pendingChange ? 'fan-pending' : 'fan-recorded'}" aria-label="${esc(`Records reached along recorded links: ${model.nodes.length - 1}`)}">${branch(model.root.id)}</div>`;
+}
+
+function changeEntry(change) {
+  const record = source(change.sourceId);
+  if (!record) return '';
+  const base = version(record, change.base);
+  const proposed = version(record, change.proposed);
+  const snippet = changedWordSnippet(base?.text, proposed?.text);
+  return `<div class="shape change-shape">
+    <button type="button" class="sheet sheet-stack sheet-hot" data-action="change:${esc(change.id)}" aria-label="${esc(`Open change for ${record.title}`)}">
+      <span class="sheet-title">${esc(record.title)}</span>
+      <span class="sheet-ver">v${esc(base?.number ?? '?')} → v${esc(proposed?.number ?? '?')}</span>
+      ${snippet ? `<span class="diff-snip">${snippet}</span>` : ''}
+    </button>
+    ${fanout(change)}
+  </div>`;
+}
+
+function discoveryEntry(item) {
+  const issue = source(item.issue);
+  const incident = source(item.incident);
+  if (!issue || !incident) return '';
+  const words = (item.evidence?.overlap ?? []).slice(0, 6);
+  return `<div class="shape match-shape">
+    ${sheetButton(issue, `evidence:${issue.id}:${item.issueVersion}`, `Open current issue ${issue.title}`, `<span class="sheet-kind">${esc(issue.project || 'Issue')}</span>`)}
+    <div class="match-join"><span class="join-line" aria-hidden="true"></span>
+      <ul class="shared-words" aria-label="Shared words">${words.map((word) => `<li>${esc(word)}</li>`).join('')}</ul>
+      <span class="join-label">possible match · not a verified cause</span></div>
+    ${sheetButton(incident, `evidence:${incident.id}:${item.incidentVersion}:${item.evidence?.start ?? ''}:${item.evidence?.end ?? ''}`, `Open past incident ${incident.title}`, `<span class="sheet-kind">${esc(incident.project || 'Incident')}</span>`)}
+  </div>`;
+}
+
+function addedEntry(events) {
+  const records = events.map((event) => source(event.sourceId)).filter(Boolean);
+  if (!records.length) return '';
+  return `<ul class="shape sheet-row">${records.slice(0, 8).map((record) => `<li>${sheetButton(record, `evidence:${record.id}:${record.current}`, `Open ${record.title}`, `<span class="sheet-kind">${icon(kindIcon(record.kind))}${esc(record.kind)}</span>`)}</li>`).join('')}${records.length > 8 ? `<li class="meta">+${records.length - 8}</li>` : ''}</ul>`;
+}
+
+function streamItems() {
+  const items = [];
+  for (const change of state.changes.slice(0, 6)) {
+    items.push({ at: change.reviewedAt ?? change.at, glyph: 'file-diff', label: 'Changed', badge: status(change.status), html: changeEntry(change) });
+  }
+  for (const item of state.discoveries.filter((entry) => entry.feedback !== 'dismissed').slice(0, 3)) {
+    items.push({ at: item.at, glyph: 'radar', label: 'Rediscovered', badge: '', html: discoveryEntry(item) });
+  }
+  if (state.prism) {
+    const titles = prismView?.sources ?? [];
+    for (const item of (prismView?.outgoing ?? []).slice(0, 6)) {
+      const title = titles.find((entry) => entry.id === item.sourceId)?.title ?? source(item.sourceId)?.title ?? 'Unavailable record';
+      const record = source(item.sourceId);
+      const s = trackState(item);
+      items.push({ at: item.closedAt ?? item.reviewedAt ?? item.proposedAt, glyph: 'share-2', label: `Release · ${s}`, badge: '',
+        html: ownerTrack(item, { title, versionNumber: record?.versions?.find((entry) => entry.id === item.versionId)?.number, versions: record?.versions?.length ?? 1 }) });
+    }
+    for (const item of (prismView?.incoming ?? []).slice(0, 6)) {
+      items.push({ at: item.approvedAt, glyph: 'share-2', label: 'Released to you', badge: '',
+        html: recipientTrack(item, `<span class="track-actions"><button class="button quiet" data-action="package:${esc(item.id)}">${icon('book-open')}Inspect approved package</button></span>`) });
+    }
+  }
+  // Consecutive "Source added" events become one entry of sheets.
+  let run = [];
+  const flush = () => {
+    if (run.length) items.push({ at: run[0].at, glyph: 'file-text', label: run.length === 1 ? 'Source added' : `${run.length} sources added`, badge: '', html: addedEntry(run) });
+    run = [];
+  };
+  for (const event of state.events.slice(0, 40)) {
+    if (event.action === 'Source added' && source(event.sourceId)) run.push(event);
+    else flush();
+  }
+  flush();
+  return items.filter((item) => item.html && !Number.isNaN(Date.parse(item.at)))
+    .sort((left, right) => Date.parse(right.at) - Date.parse(left.at)).slice(0, 12);
+}
+
+function streamSection() {
+  const items = streamItems();
+  const head = `<div class="section-head"><h2 id="stream-title">Stream</h2><p class="stream-links">${link('Timeline', 'timeline', 'quiet')}${link('Radar', 'radar', 'quiet')}${link('Knowledge CI', 'ci', 'quiet')}</p></div>`;
+  if (!items.length) return `<section class="section-block stream" aria-labelledby="stream-title">${head}<p class="empty-line">Nothing recorded yet.</p></section>`;
+  let day = '';
+  return `<section class="section-block stream" aria-labelledby="stream-title">${head}
+    <ol class="stream-list">${items.map((item) => {
+      const key = dayOf(item.at);
+      const dayMark = key !== day ? `<li class="stream-day"><h3>${esc(key)}</h3></li>` : '';
+      day = key;
+      return `${dayMark}<li class="stream-item">
+        <p class="stream-kind">${icon(item.glyph)}<time datetime="${esc(item.at)}">${esc(clock(item.at))}</time><span>${esc(item.label)}</span>${item.badge}</p>
+        ${item.html}
+      </li>`;
+    }).join('')}</ol>
+  </section>`;
 }
 
 function overview() {
   const open = pending();
   const pendingReleases = state.prism ? (prismView?.outgoing ?? []).filter((item) => item.status === 'pending') : [];
   const attentionCount = open.length + pendingReleases.length;
-  const newest = state.changes.slice(0, 4);
-  const activeDiscoveries = state.discoveries.filter((item) => item.feedback !== 'dismissed');
   const policy = state.sources.find((item) => item.kind === 'policy' && item.title === 'Production retry policy');
   const latest = state.changes.find((item) => item.sourceId === policy?.id);
   const simulation = state.demo && (!latest || latest.status === 'rejected');
@@ -372,16 +496,16 @@ function overview() {
   const releaseSourceTitle = (item) => prismView?.sources?.find((entry) => entry.id === item.sourceId)?.title ?? source(item.sourceId)?.title ?? 'Unavailable record';
   const releaseMeta = (item) => {
     const component = item.fields?.component ? `${item.fields.component} · ` : '';
-    if (Date.parse(item.expiresAt) <= now) return `${component}Release proposal expired before review. Reject or revoke it in sharing.`;
+    if (Date.parse(item.expiresAt) <= now) return `${component}Expired before review.`;
     if (state.role !== 'reviewer') return `${component}Release proposal · Waiting for a reviewer.`;
-    if (item.proposedBy === state.actor) return `${component}Release proposal · You proposed this, so another reviewer must approve it.`;
+    if (item.proposedBy === state.actor) return `${component}Yours · another reviewer decides.`;
     return `${component}Release proposal · Waiting for your decision.`;
   };
   const changeRows = open.slice(0, 4).map((change, index) => {
     const title = source(change.sourceId)?.title ?? 'Unavailable record';
-    const who = state.role !== 'reviewer' ? 'Waiting for a reviewer.' : change.by === state.actor ? 'You proposed this, so another reviewer must approve it.' : 'Waiting for your decision.';
+    const who = state.role !== 'reviewer' ? 'awaiting a reviewer' : change.by === state.actor ? 'another reviewer decides' : 'your decision';
     return `<li class="attention-record">
-      <div class="list-main"><strong class="record-title">${esc(title)}</strong><p class="meta">${esc(`New version reaches ${plural(change.affected.length, 'linked record')}. ${who}`)}</p></div>
+      <div class="list-main"><strong class="record-title">${esc(title)}</strong><p class="meta">${esc(`Reaches ${plural(change.affected.length, 'record')} · ${who}`)}</p></div>
       ${status(change.status)}${button('Inspect impact', `change:${change.id}`, 'arrow-right', index === 0 ? 'primary' : '', `Inspect impact for ${title}`)}
     </li>`;
   }).join('');
@@ -399,19 +523,9 @@ function overview() {
     : simulation ? button('Simulate policy update', 'propose', 'git-branch', 'primary')
       : latest ? button('View change impact', `change:${latest.id}`, 'workflow', 'primary')
         : link('Open Knowledge Library', 'library', 'primary');
-  const activityDays = [];
-  for (const event of state.events.slice(0, 6)) {
-    const key = new Date(event.at).toLocaleDateString(undefined, { dateStyle: 'long' });
-    const dayGroup = activityDays.find((entry) => entry.key === key);
-    if (dayGroup) dayGroup.events.push(event);
-    else activityDays.push({ key, events: [event] });
-  }
   return `<div class="page overview-page">
     <div class="overview-lead">
-      <header class="overview-head">
-        <h1>Briefing</h1>
-        <p class="hero-line">What your organization knows, what changed, and what depends on it.</p>
-      </header>
+      <header class="overview-head"><h1>Briefing</h1></header>
       <section class="panel overview-attention${attentionCount ? ' has-attention' : ''}" aria-labelledby="attention-title">
         <div class="attention-head">
           <h2 id="attention-title">Needs your attention</h2>
@@ -423,30 +537,10 @@ function overview() {
             ${pendingReleases.length > 4 ? `<p class="meta">${pendingReleases.length - 4} more in Privacy Control Center.</p>` : ''}`
           : `<p class="attention-empty">No reviews are waiting.</p>
             <div class="row-actions">${emptyAction}${state.demo && latest ? button('Reset demo', 'reset', 'history', 'danger') : ''}</div>`}
-        ${state.prism ? '<p class="attention-hint">Release requests and delivery packages live in the sharing workspace. <a href="#prism">Manage departmental sharing</a></p>' : ''}
       </section>
     </div>
-    <div class="overview-body">
-      ${knowledgeMapSection()}
-      <section class="section-block overview-changed">
-        <div class="section-head"><h2>What changed</h2>${link('Open Knowledge CI', 'ci', 'quiet')}</div>
-        ${newest.length ? `<ul class="list changed-list">${newest.map((change) => {
-          const title = source(change.sourceId)?.title ?? 'Unavailable record';
-          return `<li class="list-row">
-            <div class="list-main"><strong class="record-title">${esc(title)}</strong><p class="meta">${time(change.reviewedAt ?? change.at)} · ${esc(plural(change.affected?.length ?? 0, 'linked record'))}</p></div>
-            ${status(change.status)}${button('View', `change:${change.id}`, 'chevron-right', 'quiet', `View change for ${title}`)}
-          </li>`;
-        }).join('')}</ul>` : '<p class="meta">No new source versions have been proposed yet. A proposed version and the records it reaches appear here.</p>'}
-      </section>
-      <section class="section-block overview-activity">
-        <div class="section-head"><h2>Recent activity</h2>${link('View timeline', 'timeline', 'quiet')}</div>
-        ${activityDays.length ? `<div class="spine">${activityDays.map((group) => `<div class="spine-day"><h3 class="spine-date">${esc(group.key)}</h3><ol class="spine-events">${group.events.map((event) => eventRow(event)).join('')}</ol></div>`).join('')}</div>` : '<p class="meta">No activity is recorded yet. Adding a source or deciding a review starts the record.</p>'}
-      </section>
-      <section class="section-block overview-discovery">
-        <div class="section-head"><h2>What was discovered</h2>${link('Open Radar', 'radar', 'quiet')}</div>
-        ${activeDiscoveries.length ? radarCard(activeDiscoveries[0], true) : '<p class="meta">No cross-project matches yet. When a current issue shares terms with a past incident from another project, the pair appears here.</p>'}
-      </section>
-    </div>
+    ${streamSection()}
+    ${knowledgeMapSection()}
     ${state.demo ? `<div class="overview-bench">${evaluationCard()}</div>` : ''}
   </div>`;
 }
@@ -990,7 +1084,7 @@ async function loadPrism(identity = session, refresh = false) {
     const view = await api(`prism?purpose=${deliveryPurpose}`, { identity, signal: requestSignal });
     if (!target.isConnected || read !== prismRead) return;
     prismView = view;
-    const html = renderPrism({ actor, state: view, vault: state });
+    const html = renderPrism({ actor, state: view, vault: state, formOpen: proposeOpen });
     if (!refresh || !target.querySelector('[data-live-release]')) {
       target.innerHTML = html;
     } else {
@@ -1339,6 +1433,16 @@ async function act(target, identity) {
       dialog.dataset.packageId = id;
       return;
     }
+    case 'disclose': {
+      const panel = document.getElementById(id);
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      target.setAttribute('aria-expanded', String(!panel.hidden));
+      if (id === 'propose-panel') proposeOpen = !panel.hidden;
+      if (id === 'map-body') { mapOpen = !panel.hidden; target.textContent = mapOpen ? 'Hide map' : 'Show map'; }
+      if (!panel.hidden) panel.querySelector('select, input')?.focus();
+      return;
+    }
     case 'change': selectedChange = id; return navigate('ci');
     case 'select': selectedChange = id; render(); return root.querySelector(`[data-action="select:${id}"]`)?.focus();
     case 'review':
@@ -1518,11 +1622,18 @@ document.addEventListener('submit', async (event) => {
     if (form.dataset.prism === 'propose') {
       const { sourceId, recipientDepartment, component, delayDays, scheduleImpact, mitigation, expiresAt, reason } = Object.fromEntries(data);
       const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
-      await changeDisclosure('prism/disclosures', {
-        sourceId, recipientDepartment, purpose: deliveryPurpose, expiresAt: new Date(expiresAt).toISOString(),
-        fields: { component, delayDays: Number(delayDays), scheduleImpact, mitigation },
-        ...(trimmedReason && { reason: trimmedReason }),
-      }, identity);
+      // The form closes once the proposal is recorded; a refused proposal keeps it open.
+      proposeOpen = false;
+      try {
+        await changeDisclosure('prism/disclosures', {
+          sourceId, recipientDepartment, purpose: deliveryPurpose, expiresAt: new Date(expiresAt).toISOString(),
+          fields: { component, delayDays: Number(delayDays), scheduleImpact, mitigation },
+          ...(trimmedReason && { reason: trimmedReason }),
+        }, identity);
+      } catch (error) {
+        if (!identity.signal.aborted) proposeOpen = true;
+        throw error;
+      }
     } else if (form.dataset.form === 'login') {
       switchIdentity(data.get('token').trim());
       root.innerHTML = '<main id="main" tabindex="-1" class="login"><p role="status">Loading workspace…</p></main>';
