@@ -1,0 +1,57 @@
+{
+  "fixture": "radar-baseline-1",
+  "sha256": "fb58d4b953b4d969c4686e315a8015ee46986226d191aa82a32320363feff94d",
+  "count": 5,
+  "truePositive": 1,
+  "falsePositive": 1,
+  "falseNegative": 1,
+  "trueNegative": 2,
+  "precision": 0.5,
+  "recall": 0.5,
+  "falsePositiveRate": 0.3333333333333333,
+  "cases": [
+    {
+      "id": "alpha-beta-renewal-contention",
+      "expected": true,
+      "actual": true,
+      "rationale": "Both describe parallel renewals in the authentication path causing a stall.",
+      "matchedTerms": [
+        "auth",
+        "refresh",
+        "timeout"
+      ]
+    },
+    {
+      "id": "same-mechanism-different-terms",
+      "expected": true,
+      "actual": false,
+      "rationale": "The shared mechanism is redundant synchronized renewal across replicas.",
+      "matchedTerms": []
+    },
+    {
+      "id": "packaging-decoy",
+      "expected": false,
+      "actual": false,
+      "rationale": "The current issue concerns archive size and has no shared failure mechanism.",
+      "matchedTerms": []
+    },
+    {
+      "id": "same-symptoms-different-cause",
+      "expected": false,
+      "actual": true,
+      "rationale": "The current observation already identifies trust configuration as the cause, so serialization is not relevant.",
+      "matchedTerms": [
+        "auth",
+        "refresh",
+        "timeout"
+      ]
+    },
+    {
+      "id": "same-project-control",
+      "expected": false,
+      "actual": false,
+      "rationale": "This evaluation counts only cross-project discoveries.",
+      "matchedTerms": []
+    }
+  ]
+}

@@ -41,6 +41,8 @@ let proposal = '';
 let question = '';
 let selectedChange;
 let mobileOpen = false;
+let session = new AbortController();
+let evidenceRequests = new AbortController();
 const selectedPage = () => nav.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 const source = (id) => state.sources.find((entry) => entry.id === id);
 const version = (item, id = item?.current) => item?.versions.find((entry) => entry.id === id);
@@ -53,15 +55,62 @@ const empty = (label) => `<div class="empty">${esc(label)}</div>`;
 const status = (text) => pill(text, text === 'review required' ? 'amber' : ['approved', 'active', 'updated'].includes(text) ? 'green' : '');
 const kindIcon = (kind) => ({ policy: 'shield-check', decision: 'git-branch', runbook: 'book-open', project: 'network', incident: 'activity', issue: 'activity' }[kind] ?? 'file-text');
 
+function invalidateEvidence() {
+  evidenceRequests.abort();
+  evidenceRequests = new AbortController();
+  response = brief = undefined;
+  question = proposal = '';
+}
+
+function switchIdentity(next) {
+  session.abort();
+  session = new AbortController();
+  invalidateEvidence();
+  token = next;
+  if (token) sessionStorage.setItem('nexus_access', token);
+  else sessionStorage.removeItem('nexus_access');
+  state = selectedChange = undefined;
+  mobileOpen = false;
+  if (dialog.open) dialog.close();
+  dialog.replaceChildren();
+  clearTimeout(notify.timer);
+  toast.textContent = '';
+  toast.className = '';
+  root.replaceChildren();
+}
+
+function showSignIn(message = '') {
+  root.innerHTML = `<main class="login"><div class="panel"><div class="brand-mark">${icon('network')}</div><h1>Neural Nexus</h1><p>Enter your workspace access token to continue.</p>
+    <form data-form="login"><label>Access token<input type="password" name="token" required autocomplete="off"></label><button class="button primary">Open workspace</button><p class="form-error" role="alert">${esc(message)}</p></form></div></main>`;
+}
+
 async function api(path, options = {}) {
-  const { body, method = 'GET' } = options;
+  const { body, method = 'GET', identity = session, signal = identity.signal } = options;
+  identity.signal.throwIfAborted();
+  signal.throwIfAborted();
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (method !== 'GET') headers['X-Nexus-Request'] = '1';
   if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
-  const result = await fetch(`api/${path}`, { method, headers, body: body instanceof FormData ? body : JSON.stringify(body) });
-  const data = await result.json();
-  if (!result.ok) throw Object.assign(new Error(data.error ?? 'Request failed.'), { status: result.status });
+  const result = await fetch(`api/${path}`, {
+    method, headers, cache: 'no-store', signal,
+    body: body instanceof FormData ? body : JSON.stringify(body),
+  });
+  identity.signal.throwIfAborted();
+  signal.throwIfAborted();
+  if (result.status === 401) {
+    const message = token ? 'Access token rejected or expired.' : '';
+    switchIdentity('');
+    showSignIn(message);
+    identity.signal.throwIfAborted();
+  }
+  const data = await result.json().catch(() => null);
+  identity.signal.throwIfAborted();
+  signal.throwIfAborted();
+  if (!result.ok || !data) {
+    const fallback = result.status === 429 ? 'Too many requests. Please retry shortly.' : 'Request failed.';
+    throw Object.assign(new Error(data?.error ?? fallback), { status: result.status });
+  }
   return data;
 }
 
@@ -72,17 +121,18 @@ function notify(message, bad = false) {
   notify.timer = setTimeout(() => toast.className = '', 4500);
 }
 
-async function load() {
+async function load(identity = session) {
   try {
-    state = await api('state');
+    const updated = await api('state', { identity });
+    identity.signal.throwIfAborted();
+    state = updated;
     render();
+    return true;
   } catch (error) {
-    if (error.status === 401) {
-      root.innerHTML = `<main class="login"><div class="panel"><div class="brand-mark">${icon('network')}</div><h1>Neural Nexus</h1><p>Enter your workspace access token to continue.</p>
-        <form data-form="login"><label>Access token<input type="password" name="token" required autocomplete="off"></label><button class="button primary">Open workspace</button><p class="form-error" role="alert">${token ? 'Access token rejected.' : ''}</p></form></div></main>`;
-      return;
-    }
+    if (identity.signal.aborted) return false;
+    state = undefined;
     root.innerHTML = `<main class="login"><div class="panel"><h1>Workspace unavailable</h1><p>${esc(error.message)}</p>${button('Retry', 'reload', 'arrow-right')}</div></main>`;
+    return false;
   }
 }
 
@@ -275,17 +325,18 @@ function navigate(page) {
   else render();
 }
 
-async function act(target) {
+async function act(target, identity) {
   const [action, id, extra] = target.dataset.action.split(':');
   switch (action) {
-    case 'reload': return load();
+    case 'reload': return load(identity);
     case 'menu': mobileOpen = !mobileOpen; return render();
-    case 'logout': token = ''; state = null; sessionStorage.removeItem('nexus_access'); return load();
+    case 'logout': switchIdentity(''); return showSignIn();
     case 'ingest': return ingestDialog(id);
     case 'ingest-decision': return ingestDialog(undefined, true);
     case 'versions': return historyDialog(id);
     case 'evidence': {
-      const { title, version: record, status: lifecycle } = await api(`sources/${id}/versions/${extra}`);
+      const { title, version: record, status: lifecycle } = await api(`sources/${id}/versions/${extra}`, { identity });
+      identity.signal.throwIfAborted();
       return showDialog(title, `<div class="row-actions">${pill(`Version ${record.number}`, 'violet')}${status(lifecycle)}${button('All versions', `versions:${id}`, 'history', 'quiet')}</div>
       <p>${esc(record.origin)} · Added by ${esc(record.by)} · ${esc(date(record.at))}</p><pre class="evidence-text">${esc(record.text)}</pre><p class="hash">SHA-256 ${esc(record.hash)}</p>`);
     }
@@ -294,25 +345,31 @@ async function act(target) {
     case 'review': return reviewDialog(id);
     case 'close': return dialog.close();
     case 'radar':
-      await api(`discoveries/${id}/feedback`, { method: 'POST', body: { value: extra } });
-      await load();
+      await api(`discoveries/${id}/feedback`, { method: 'POST', body: { value: extra }, identity });
+      if (!await load(identity)) return;
+      identity.signal.throwIfAborted();
       return notify('Discovery feedback recorded.');
     case 'propose': {
-      const result = await api('demo/propose', { method: 'POST' });
+      const result = await api('demo/propose', { method: 'POST', identity });
+      identity.signal.throwIfAborted();
       if (!result.change) return notify('The revised policy is already current. Reset the demo to replay.');
+      invalidateEvidence();
       selectedChange = result.change.id;
-      await load();
+      if (!await load(identity)) return;
+      identity.signal.throwIfAborted();
       navigate('ci');
       return notify('Policy version proposed. Review the dependency paths.');
     }
     case 'reset':
       return showDialog('Reset synthetic demo?', `<p>This clears sources and reviews from the current demo session.</p><div class="row-actions">${button('Cancel', 'close')}${button('Reset demo', 'confirm-reset', 'history', 'primary')}</div>`);
     case 'confirm-reset':
-      await api('demo/reset', { method: 'POST' });
-      selectedChange = response = brief = undefined;
-      question = proposal = '';
+      await api('demo/reset', { method: 'POST', identity });
+      identity.signal.throwIfAborted();
+      invalidateEvidence();
+      selectedChange = undefined;
       dialog.close();
-      await load();
+      if (!await load(identity)) return;
+      identity.signal.throwIfAborted();
       navigate('overview');
       return notify('Demo workspace reset.');
   }
@@ -321,11 +378,12 @@ async function act(target) {
 document.addEventListener('click', async (event) => {
   const target = event.target.closest('button[data-action]');
   if (!target) return;
+  const identity = session;
   target.disabled = true;
   try {
-    await act(target);
+    await act(target, identity);
   } catch (error) {
-    notify(error.message, true);
+    if (!identity.signal.aborted && error.name !== 'AbortError') notify(error.message, true);
   } finally {
     target.disabled = false;
   }
@@ -342,28 +400,42 @@ document.addEventListener('submit', async (event) => {
   event.preventDefault();
   const data = new FormData(form);
   const submit = event.submitter;
+  const identity = session;
+  const signal = form.dataset.form === 'ask' || form.dataset.form === 'preflight'
+    ? AbortSignal.any([identity.signal, evidenceRequests.signal]) : identity.signal;
   const submits = [...form.querySelectorAll('button')];
   submits.forEach((entry) => entry.disabled = true);
   form.setAttribute('aria-busy', 'true');
   try {
     if (form.dataset.form === 'login') {
-      token = data.get('token').trim();
-      sessionStorage.setItem('nexus_access', token);
-      await load();
+      switchIdentity(data.get('token').trim());
+      root.innerHTML = '<main class="login"><p role="status">Loading workspace…</p></main>';
+      await load(session);
     } else if (form.dataset.form === 'ask') {
       const query = data.get('query').trim();
-      response = await api('ask', { method: 'POST', body: { query, followup: question, history: data.has('history'), useModel: data.has('model') } });
+      const result = await api('ask', {
+        method: 'POST', body: { query, followup: question, history: data.has('history'), useModel: data.has('model') }, identity, signal,
+      });
+      signal.throwIfAborted();
+      response = result;
       question = query;
-      render();
-      const nextForm = root.querySelector('[data-form="ask"]');
-      nextForm.elements.history.checked = data.has('history');
-      if (nextForm.elements.model) nextForm.elements.model.checked = data.has('model');
-      document.querySelector('#question').focus();
+      if (selectedPage() === 'ask') {
+        render();
+        const nextForm = root.querySelector('[data-form="ask"]');
+        nextForm.elements.history.checked = data.has('history');
+        if (nextForm.elements.model) nextForm.elements.model.checked = data.has('model');
+        document.querySelector('#question').focus();
+      }
     } else if (form.dataset.form === 'preflight') {
-      proposal = data.get('proposed').trim();
-      brief = await api('preflight', { method: 'POST', body: { proposed: proposal } });
-      render();
-      root.querySelector('[data-form="preflight"] textarea').focus();
+      const proposed = data.get('proposed').trim();
+      const result = await api('preflight', { method: 'POST', body: { proposed }, identity, signal });
+      signal.throwIfAborted();
+      proposal = proposed;
+      brief = result;
+      if (selectedPage() === 'preflight') {
+        render();
+        root.querySelector('[data-form="preflight"] textarea').focus();
+      }
     } else if (form.dataset.form === 'ingest') {
       const { file, dependency, ...metadata } = Object.fromEntries(data);
       if (data.has('dependency')) metadata.dependencies = data.getAll('dependency');
@@ -373,9 +445,12 @@ document.addEventListener('submit', async (event) => {
         body.append('file', file);
         body.append('metadata', JSON.stringify(metadata));
       }
-      const result = await api('ingest', { method: 'POST', body });
+      const result = await api('ingest', { method: 'POST', body, identity });
+      signal.throwIfAborted();
+      if (!result.duplicate) invalidateEvidence();
       dialog.close();
-      await load();
+      if (!await load(identity)) return;
+      signal.throwIfAborted();
       if (result.change) { selectedChange = result.change.id; navigate('ci'); }
       else navigate('library');
       notify(result.duplicate ? 'This version is already recorded.' : 'Source processed successfully.');
@@ -383,14 +458,19 @@ document.addEventListener('submit', async (event) => {
       const outcome = submit?.value;
       const actions = Object.fromEntries([...form.querySelectorAll('fieldset')].map((fieldset) => {
         const id = fieldset.dataset.hit;
-        return [id, { status: data.get(`status:${id}`), text: data.get(`text:${id}`) }];
+        const disposition = data.get(`status:${id}`);
+        return [id, { status: disposition, ...(disposition === 'updated' && { text: data.get(`text:${id}`) }) }];
       }));
-      await api(`changes/${form.dataset.id}/review`, { method: 'POST', body: { outcome, note: data.get('note'), actions } });
+      await api(`changes/${form.dataset.id}/review`, { method: 'POST', body: { outcome, note: data.get('note'), actions }, identity });
+      signal.throwIfAborted();
+      invalidateEvidence();
       dialog.close();
-      await load();
+      if (!await load(identity)) return;
+      signal.throwIfAborted();
       notify(outcome === 'approved' ? 'Approved guidance is now current.' : 'Proposal rejected. Approved guidance is preserved.');
     }
   } catch (error) {
+    if (signal.aborted || error.name === 'AbortError') return;
     const message = form.querySelector('.form-error');
     if (message) message.textContent = error.message;
     else notify(error.message, true);

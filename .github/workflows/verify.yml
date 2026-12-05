@@ -25,12 +25,22 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run build:cloud
+      - run: psql -v ON_ERROR_STOP=1 "$MIGRATION_DATABASE_URL" -f tests/fixture-roles.sql
+        env:
+          MIGRATION_DATABASE_URL: postgres://postgres:nexus_ci_password@127.0.0.1:5432/neural_nexus_test
       - run: npm run migrate
         env:
           DATABASE_URL: postgres://postgres:nexus_ci_password@127.0.0.1:5432/neural_nexus_test
+      - run: >-
+          psql -v ON_ERROR_STOP=1 "$MIGRATION_DATABASE_URL"
+          -c 'GRANT USAGE ON SCHEMA neural_nexus TO neural_nexus_ci_app'
+          -c 'GRANT SELECT, INSERT, UPDATE ON neural_nexus.workspaces TO neural_nexus_ci_app'
+        env:
+          MIGRATION_DATABASE_URL: postgres://postgres:nexus_ci_password@127.0.0.1:5432/neural_nexus_test
       - run: npm test
         env:
-          TEST_DATABASE_URL: postgres://postgres:nexus_ci_password@127.0.0.1:5432/neural_nexus_test
+          TEST_DATABASE_URL: postgres://neural_nexus_ci_app:nexus_private_test@127.0.0.1:5432/neural_nexus_test
+          TEST_DEMO_DATABASE_URL: postgres://neural_nexus_demo_app:nexus_demo_test@127.0.0.1:5432/neural_nexus_test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser

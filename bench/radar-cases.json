@@ -1,0 +1,41 @@
+{
+  "version": "radar-baseline-1",
+  "cases": [
+    {
+      "id": "alpha-beta-renewal-contention",
+      "expected": true,
+      "incident": "Authentication timeouts occurred during token refresh when every worker requested renewal simultaneously. Resolution: serialize token refresh with a single-flight lock and cache the refreshed token.",
+      "issue": "Concurrent credential renewal stalls when many workers renew together.",
+      "rationale": "Both describe parallel renewals in the authentication path causing a stall."
+    },
+    {
+      "id": "same-mechanism-different-terms",
+      "expected": true,
+      "incident": "Many workers sent simultaneous renewal requests for an expiring token and the gateway rate limited the burst. Resolution: coalesce identical renewal requests.",
+      "issue": "Parallel replicas ask for new session credentials all at once after lease expiry, overwhelming the identity service quota.",
+      "rationale": "The shared mechanism is redundant synchronized renewal across replicas."
+    },
+    {
+      "id": "packaging-decoy",
+      "expected": false,
+      "incident": "Authentication timeouts occurred during token refresh when many workers requested renewal simultaneously. Resolution: serialize the refresh with a single-flight lock.",
+      "issue": "Archive packaging fails when a release passes the maximum repository artifact size.",
+      "rationale": "The current issue concerns archive size and has no shared failure mechanism."
+    },
+    {
+      "id": "same-symptoms-different-cause",
+      "expected": false,
+      "incident": "Authentication timeouts occurred during token refresh when many workers requested renewal simultaneously. Resolution: serialize token refresh with a single-flight lock.",
+      "issue": "Authentication token refresh stalls on one test worker because its certificate chain omits the private issuer. Renewal works when the missing certificate is restored.",
+      "rationale": "The current observation already identifies trust configuration as the cause, so serialization is not relevant."
+    },
+    {
+      "id": "same-project-control",
+      "expected": false,
+      "sameProject": true,
+      "incident": "Concurrent authentication token refresh caused request timeouts. Resolution: use a single-flight lock.",
+      "issue": "Concurrent credential renewal stalls.",
+      "rationale": "This evaluation counts only cross-project discoveries."
+    }
+  ]
+}
