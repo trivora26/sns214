@@ -1,6 +1,6 @@
 {
   "_note": "Hand-made results for bench/court/score.js --selftest. Deliberately partial (4 of 14 cases) and deliberately includes one wrong approval, one fabricated citation, one inconsistent repeat and one failed fallback, so every scorer path executes. Synthetic only; no provider was called.",
-  "fixture": "nexus-court-cases-1",
+  "fixture": "nexus-court-cases-2",
   "mode": "simulated",
   "costUsd": null,
   "cases": [

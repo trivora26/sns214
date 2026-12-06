@@ -2,10 +2,11 @@ import express from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import { Problem } from '../domain.js';
 import { parseBrief, required, selectedEvidence, sourcesFrom } from './evidence.js';
-import { append, children, createCase, getCase, lineage, listCases, records, touch, vaultState } from './store.js';
+import { append, children, createCase, getCase, lineage, listCases, records, touch, unapproved, vaultState } from './store.js';
 import { advance, closeCase, currentConditions, detail, inheritedRisks, maxRetries, payloads, proposersOf, publicCase,
   retryCase, retryCount, writeInspections, writeMemory } from './workflow.js';
 import { accepted, critical, kindKey } from './verdict.js';
+import { sameProposal } from './guard.js';
 
 export const maxReopenings = 3;
 const writer = (actor) => ['contributor', 'reviewer'].includes(actor.role);
@@ -112,7 +113,14 @@ export function courtRoutes({ store, router, verifySession, limits = {} }) {
   routes.post('/cases', async (req, res) => {
     canWrite(req.actor);
     const input = parseBrief(req.body);
-    const court = await store.run(req.actor, (client) => register(client, req.actor, input));
+    const court = await store.run(req.actor, async (client) => {
+      // A fresh case would shed the risks, reviewer rule and reopening limit of the earlier one.
+      const earlier = (await unapproved(client, req.actor)).find((row) => sameProposal(row, input));
+      if (earlier) {
+        throw new Problem(409, `This proposal matches the case “${earlier.title}” (${earlier.id.slice(0, 8)}). Continue, retry or reopen that case.`);
+      }
+      return register(client, req.actor, input);
+    });
     res.status(201).json({ case: court });
   });
 
@@ -184,6 +192,9 @@ export function courtRoutes({ store, router, verifySession, limits = {} }) {
     res.json(await locked(req, async (client, row, entries) => {
       requireIndependent(req.actor, row, entries);
       if (row.status !== 'enforcement') throw new Problem(409, 'Only a case in enforcement can be closed.');
+      if (row.brief.sourceIds.length && req.body?.sourcesReviewed !== true) {
+        throw new Problem(400, 'Confirm that you read the attached sources before closing.');
+      }
       await closeCase(client, row, req.actor, required(req.body?.summary, 1600, 'closing note'), router);
       return read(client, req.actor, await getCase(client, row.id));
     }));

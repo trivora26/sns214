@@ -46,17 +46,27 @@ function relevant(version, subject) {
     .sort((a, b) => b.overlap - a.overlap || a.index - b.index).slice(0, 3).sort((a, b) => a.index - b.index);
 }
 
+const flat = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+const isRuling = (source, version) => Boolean(source.generated ?? version.generated) || String(version.origin ?? '').startsWith('NEXUS COURT');
+// The model-written list lines of every ruling in the vault, to spot them pasted elsewhere.
+const rulingLines = (vault) => vault.sources.flatMap((source) => source.versions.filter((version) => isRuling(source, version))
+  .flatMap((version) => version.text.split('Source passages examined:')[0].split('\n'))
+  .filter((line) => line.startsWith('- ')).map((line) => flat(line.slice(2))).filter((line) => line.length >= 40));
+
 export function selectedEvidence(vault, ids, subject = '') {
+  const copied = rulingLines(vault);
   return ids.flatMap((sourceId, index) => {
     const source = getSource(vault, sourceId);
     const version = source && activeVersion(source);
     if (!version) throw new Problem(404, 'A selected source does not exist.');
     // Earlier court rulings are model text: finding a quote in one proves nothing.
-    const generated = Boolean(source.generated ?? version.generated) || String(version.origin ?? '').startsWith('NEXUS COURT');
+    const generated = isRuling(source, version);
     const titled = looksLikeInstruction(source.title);
     const flagged = titled || looksLikeInstruction(version.text);
     return relevant(version, subject).map(({ quote, start, end }, passage) => {
-      const entry = { id: `source-${index + 1}-${passage + 1}`, classification: generated ? 'model_hypothesis' : 'quote_found',
+      const said = flat(quote);
+      const model = generated || (said.length >= 40 && copied.some((line) => line.includes(said) || said.includes(line)));
+      const entry = { id: `source-${index + 1}-${passage + 1}`, classification: model ? 'model_hypothesis' : 'quote_found',
         sourceId, title: source.title, versionId: version.id, quote, start, end, ...(flagged && { flaggedSource: true }) };
       if (!titled && !looksLikeInstruction(quote)) return entry;
       return { ...entry, classification: 'suspected_instruction', quote: withheld, withheldQuote: quote,

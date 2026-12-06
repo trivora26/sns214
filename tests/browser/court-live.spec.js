@@ -95,11 +95,11 @@ test('Court runs from registration to organizational memory on the real server',
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   };
-  const register = async (title) => {
+  const register = async (title, proposal = 'Send the planner a staged delivery update when a supplier date moves.') => {
     await go('#court');
     await page.getByRole('button', { name: 'Register case' }).first().click();
     await page.getByLabel('Case title').fill(title);
-    await page.getByLabel('Proposal description').fill('Send the planner a staged delivery update when a supplier date moves.');
+    await page.getByLabel('Proposal description').fill(proposal);
     await page.getByLabel('Objective').fill('Planner learns about supplier delivery delays quickly.');
     await page.getByLabel('Expected outcome').fill('A released delivery update reaches the planner.');
     await page.getByLabel('Constraints').fill('Only approved delivery fields leave procurement.');
@@ -152,6 +152,7 @@ test('Court runs from registration to organizational memory on the real server',
     await page.getByLabel('Attestation summary').fill('Mock: one staged delivery notice was reviewed.');
     await page.getByRole('button', { name: 'Submit condition attestation' }).click();
     await page.getByLabel('Closing note').fill('Mock closing note: verdict and evidence reviewed.');
+    await page.getByLabel(/I read the attached sources/).check();
     await page.getByRole('button', { name: 'Close case and authorize tasks' }).click();
     await expect(page.getByText(/^Closed by /).first()).toBeVisible();
     await capture('06-enforcement-closed');
@@ -163,7 +164,7 @@ test('Court runs from registration to organizational memory on the real server',
 
     // Critical risk: rejected, labelled as such in the register and in memory.
     await signIn('Procurement Buyer');
-    await register('Cross-department share token');
+    await register('Cross-department share token', 'Issue one bearer token so another department can open procurement delivery files directly.');
     await runToVerdict('Rejected, not approved');
     await tab('Verdict');
     await expect(page.locator('.court-verdict-seal.is-rejected')).toContainText('One critical risk rejects the case.');
@@ -173,7 +174,7 @@ test('Court runs from registration to organizational memory on the real server',
     await capture('08-history');
 
     // A judge that returns nothing usable: no verdict, then retry runs only that judge.
-    await register('Planner supplier alerts');
+    await register('Planner supplier alerts', 'Email the planner a weekly digest listing every supplier whose promised date changed.');
     await runToVerdict('Incomplete');
     await tab('Verdict');
     await expect(page.getByText('No official verdict — case incomplete')).toBeVisible();

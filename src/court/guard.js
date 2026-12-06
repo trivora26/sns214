@@ -24,6 +24,15 @@ const common = new Set(['this', 'that', 'with', 'from', 'have', 'will', 'would',
   'about', 'proposal', 'proposed', 'security', 'privacy', 'risk', 'risks', 'system', 'data', 'review', 'case', 'change', 'potential']);
 const terms = (text) => new Set((plain(text).match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((word) => !common.has(word)));
 
+// Whether two briefs put forward the same proposal. A rewrite in new words gets through.
+export function sameProposal(a, b) {
+  const [left, right] = [a, b].map(({ title, brief }) => ({ title: plain(title).trim(),
+    words: new Set(plain(`${brief.description} ${brief.objective}`).match(/[\p{L}\p{N}]+/gu) ?? []) }));
+  const shared = [...left.words].filter((word) => right.words.has(word)).length;
+  const overlap = shared / (new Set([...left.words, ...right.words]).size || 1);
+  return overlap >= 0.8 || (left.title === right.title && overlap >= 0.4);
+}
+
 // A security review counts only if it names distinct surfaces and talks about this
 // proposal. It cannot establish that the analysis is correct.
 export function securityReviewState(submission, subject) {
@@ -37,5 +46,5 @@ export function securityReviewState(submission, subject) {
   if (review.disposition === 'risks_identified' && !submission.risks.length) return 'insufficient';
   const known = terms(subject);
   const mentioned = [...terms(threats.map(({ surface, finding }) => `${surface} ${finding}`).join(' '))].filter((word) => known.has(word));
-  return mentioned.length >= Math.min(2, known.size) ? 'substantive' : 'insufficient';
+  return mentioned.length >= 2 ? 'substantive' : 'insufficient';
 }

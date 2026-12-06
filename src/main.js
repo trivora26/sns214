@@ -711,7 +711,7 @@ function citationItem(entry) {
   const kind = entry.kind && !released ? `<p class="meta">${esc(cap(entry.kind))}</p>` : '';
   const action = released ? `package:${entry.sourceId}` : `evidence:${entry.sourceId}:${entry.versionId}:${entry.start ?? ''}:${entry.end ?? ''}`;
   const ruling = entry.generated === 'court'
-    ? `<p class="meta">Court record · written by AI roles, not independently verified${entry.court?.simulated ? ' · simulated' : ''}${state.court?.available ? ` · <a href="#court/${encodeURIComponent(entry.court?.caseId ?? '')}/verdict">${esc(cap(String(entry.court?.decision ?? '').toLowerCase().replace(/_/g, ' ')))}: open case</a>` : ''}</p>` : '';
+    ? `<p class="meta">Court record · written by AI roles, not independently verified${entry.court?.simulated ? ' · simulated' : ''}${state.court?.available && entry.court?.caseId ? ` · <a href="#court/${encodeURIComponent(entry.court?.caseId ?? '')}/verdict">${esc(cap(String(entry.court?.decision ?? '').toLowerCase().replace(/_/g, ' ')))}: open case</a>` : ''}</p>` : '';
   return `<article class="citation">${kind}${ruling}<div class="row-actions">${released ? tag('Approved disclosure', 'share-2') : entry.number ? tag(`${entry.id ? `[${entry.id}] ` : ''}v${entry.number}`) : ''}${entry.underReview ? status('review required') : ''}${entry.current === false ? status(entry.versionStatus) : ''}</div>
   <blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, action, 'book-open', 'quiet')}</article>`;
 }
@@ -753,12 +753,12 @@ function adaptionOutcome(adaption, citations = []) {
     invalid_output: 'The provider output failed validation.',
   };
   return `<div class="adaption-answer">${notice('warning', 'Adaption unavailable',
-    `${reasons[adaption.reason] ?? 'No usable model response was returned.'} The passages below are extractive evidence and were not written by a model.`)}${adaptionTechnical(adaption)}</div>`;
+    `${reasons[adaption.reason] ?? 'No usable model response was returned.'} The passages below are quoted from records; any marked as a Court record were written by AI roles.`)}${adaptionTechnical(adaption)}</div>`;
 }
 
 function adaptionEvidence(citations = []) {
   if (!citations.length) return '';
-  return `<h3>Supporting evidence</h3><p class="hint">Extractive passages from your authorized scope. No model wrote this text.</p><div class="citations">${citations.map(citationItem).join('')}</div>`;
+  return `<h3>Supporting evidence</h3><p class="hint">Extractive passages from your authorized scope. ${citations.some((item) => item.generated) ? 'Passages marked as Court records were written by AI roles.' : 'No model wrote this text.'}</p><div class="citations">${citations.map(citationItem).join('')}</div>`;
 }
 
 function askAnswer() {

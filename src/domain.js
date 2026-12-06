@@ -268,6 +268,9 @@ function refreshRadar(state, source) {
   if (source.kind === 'incident') state.sources.filter((item) => item.kind === 'issue' && activeVersion(item)).forEach((item) => discover(state, item, source));
 }
 
+// The header every ruling carries (court/memory.js), so a pasted copy is still model text.
+const isCourtText = (text) => /court record for "[^\n]{1,200}"\. outcome: /i.test(text);
+
 export function ingest(state, actor, input) {
   const content = field(input.text, 48_000, 'source text');
   const origin = field(input.origin ?? 'Pasted text', 180, 'origin');
@@ -280,6 +283,7 @@ export function ingest(state, actor, input) {
     requireValue(source.versions.length < 20, 409, 'This source reached its version limit.');
     const before = activeVersion(source);
     if (before?.hash === hash(content)) return { source, duplicate: true };
+    requireValue(!isCourtText(content), 409, 'This text is a Court record. Cite the original record instead of copying it.');
     const pending = state.changes.find((change) => change.sourceId === source.id && change.status === 'review required');
     if (pending && source.versions.find((entry) => entry.id === pending.proposed)?.hash === hash(content)) return { source, change: pending, duplicate: true };
     requireValue(!pending, 409, 'Resolve this source’s open Memory PR before proposing another version.');
@@ -307,6 +311,8 @@ export function ingest(state, actor, input) {
   const source = { id: randomUUID(), title, kind, project, dependencies: [...new Set(dependencies)], versions: [], status: 'active' };
   source.versions.push(version(content, source, actor, origin));
   source.current = source.versions[0].id;
+  if (isCourtText(content)) Object.assign(source, { generated: 'court' });
+  if (source.generated) source.versions[0].generated = source.generated;
   state.sources.push(source);
   refreshRadar(state, source);
   audit(state, actor, 'Source added', { sourceId: source.id, after: source.versions[0].hash });

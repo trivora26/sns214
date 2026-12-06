@@ -260,7 +260,7 @@ export function createApp(env = process.env, store, options = {}) {
     const limit = (value, fallback) => Number.isSafeInteger(Number(value ?? '')) && String(value ?? '').trim() ? Number(value) : fallback;
     app.use('/api/court', workspaceLimit(120), courtRoutes({
       store: courtStore,
-      limits: { dailyLimit: limit(env.COURT_DAILY_LIMIT, 600), stepMs: limit(env.COURT_STEP_SECONDS, 100) * 1000 },
+      limits: { dailyLimit: limit(env.COURT_DAILY_LIMIT, 600), stepMs: Math.min(limit(env.COURT_STEP_SECONDS, 100), 480) * 1000 },
       router: createCourtRouter({ env, request, adaption: adaptionEnabled ? adaption : undefined,
         allowOllama: !secure, reserveHosted: reserveAdaption }),
       verifySession: demoLogin && (async (req) => {

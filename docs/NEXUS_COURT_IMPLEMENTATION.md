@@ -1,0 +1,64 @@
+# Nexus Court: what was built, reviewed and tested
+
+December 6, 2026. Branch `nexus-court-integration`, from `main` `994eaa7`. Not merged, pushed or deployed. Court stays off unless `COURT_ENABLED=true`.
+
+## How a case moves
+
+1. A contributor or reviewer registers a proposal with up to six department sources.
+2. Ten AI roles state positions independently, then cross-examine.
+3. Code classifies evidence. "Quote found" means the text occurs in a source, not that it supports the claim.
+4. Three AI judges assess separately.
+5. A fixed rule computes the verdict. No model decides it.
+6. Three rule checks run. A reviewer who wrote no brief attests conditions and closes; only then are tasks created.
+7. The reasoning enters organizational memory, labelled as a model-written Court record. Ask never ranks it above recorded sources.
+
+## Rules that fail closed
+
+- Any critical risk, any category, from any role or judge, rejects. It follows the proposal through reopening until an outside reviewer records a resolution.
+- A missing, empty or generic security review, a missing role or judge, or a failed model task cannot produce an approval.
+- Two non-approving judges defer.
+- Reopening is limited to one child per case and three per line. A proposal matching one that is not approved cannot be registered afresh.
+- Source text that reads as an instruction is withheld from models and adds a reviewer condition. Closing a sourced case requires confirming the sources were read.
+
+## Reliability limits
+
+`COURT_HOURLY_LIMIT` (120), `COURT_DAILY_LIMIT` (600 per department), `COURT_STEP_SECONDS` (100, at most 480), 60 calls per case with 12 held for judges, 3 retries of failed tasks. Pauses and failures leave the case without a verdict. There is no background worker: the client drives each step.
+
+## Independent security review
+
+Requested model `claude-opus-5-5` (native subagent, read-only, `opus`); the model reported that ID, which the harness does not confirm. It reviewed `994eaa7..781c1a2`, ran 111 tests and 7 HTTP probes, and requested changes.
+
+| Finding | Action |
+| --- | --- |
+| High: registering the same case again shed a critical veto | Refused when it matches an unapproved case. Rewording still gets through |
+| Medium: boilerplate security review accepted | Two matching proposal terms now required. Still a heuristic |
+| Medium: reworded injection passes the guard | Guard unchanged; reviewer must confirm reading sources |
+| Medium: copied ruling became quotable evidence | Copies with the ruling header stay labelled; copied ruling lines are not "quote found" |
+| Low: "no model wrote this" shown beside Court passages | Wording corrected |
+| Low: inherited risks missing from the docket count | Counted |
+| Low: unbounded step time | Capped below the case lease |
+| Low: daily limit can be exceeded by parallel cases; session check sits just outside the write | Open |
+
+**These fixes were not re-reviewed.** Adaption's explanation still drops the Court label from the evidence it is given.
+
+## Tests
+
+112 server tests (0 skipped, restricted PostgreSQL 17), 47 Playwright tests, and the Ask, Radar and PRISM benches passed. The Court scorer self-test and label check passed on fixture `nexus-court-cases-2`.
+
+**Every model reply in these tests and screenshots is mocked or simulated.** Screenshot text starts "Mock"; the model names shown are registry labels, not executions.
+
+## Real-model evaluation
+
+**Not run.** No test budget is recorded, and there is no runner that drives the 14 cases through the server. Estimate: at least 21 calls per case, about 300–400 in total.
+
+## Other limitations
+
+- The injection and security-substance checks are heuristics.
+- One model's critical flag vetoes, without corroboration.
+- Rewording a refused proposal creates an unlinked case. An exhausted case stays incomplete and blocks the same wording.
+- The demo has one reviewer persona, and synthetic identities do not prove different people.
+- No retention or deletion policy. Budgets count calls, not money. Hosted models share one provider.
+
+## Screenshots
+
+[`screenshots/court/integration`](screenshots/court/integration), desktop (1440) and phone (390): case room, debate, judicial chamber, verdict, enforcement blocked and closed, rejection, history, incomplete, briefing, past decisions, Ask.

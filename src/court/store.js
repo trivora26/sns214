@@ -87,7 +87,7 @@ export async function listCases(client, query) {
     EXISTS (SELECT FROM ${recordTable} m WHERE m.case_id = c.id AND m.kind = 'audit' AND m.payload->>'action' = 'missing'
       AND NOT EXISTS (SELECT FROM ${recordTable} r WHERE r.case_id = c.id AND r.kind = m.payload->>'task'
         AND r.actor = m.payload->>'actor' AND r.round = COALESCE((m.payload->>'round')::int, 0))) AS degraded,
-    (SELECT count(*)::integer FROM ${recordTable} x WHERE x.case_id = c.id AND x.kind IN ('submission','assessment','audit')
+    (SELECT count(*)::integer FROM ${recordTable} x WHERE x.case_id = c.id AND x.kind IN ('submission','assessment','audit','verdict')
       AND jsonb_path_exists(x.payload, '$.risks[*] ? (@.severity == "critical")')) AS "criticalRisks",
     (SELECT count(*)::integer FROM ${recordTable} cond WHERE cond.case_id = c.id AND cond.kind = 'condition'
       AND NOT EXISTS (SELECT FROM ${recordTable} e WHERE e.case_id = c.id AND e.kind = 'test_evidence'
@@ -97,6 +97,16 @@ export async function listCases(client, query) {
     WHERE $1 = '' OR strpos(lower(c.title), lower($1)) > 0 OR strpos(c.status, lower($1)) > 0
       OR strpos(lower(v.payload->>'decision'), lower($1)) > 0
     ORDER BY c.updated_at DESC, c.id`, [query])).rows;
+}
+
+// Proposals in this department that have not been approved. The lock makes two
+// simultaneous registrations take turns.
+export async function unapproved(client, actor) {
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['court', actor.workspace, actor.department])]);
+  return (await client.query(`SELECT c.id, c.title, c.brief FROM ${cases} c
+    LEFT JOIN ${recordTable} v ON v.case_id = c.id AND v.kind = 'verdict'
+    WHERE COALESCE(v.payload->>'decision', '') NOT IN ('APPROVED', 'APPROVED_WITH_CONDITIONS')
+    ORDER BY c.created_at DESC`)).rows;
 }
 
 // The case and its ancestors, nearest first. RLS keeps the walk inside one department.

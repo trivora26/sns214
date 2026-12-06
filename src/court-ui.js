@@ -1096,6 +1096,7 @@ function renderEnforcementStation(detail) {
         : may.close ? `<form data-court-form="close" data-case-id="${esc(c.id)}">
           <p class="meta">Closing authorizes the tasks below and records the decision in organizational memory. It cannot be undone.</p>
           <div class="field"><label for="court-close-note">Closing note</label><textarea id="court-close-note" name="summary" required rows="2" maxlength="1600" placeholder="What you checked before accepting this verdict"></textarea></div>
+          ${c.brief.sourceIds.length ? '<label class="checkbox-label"><input type="checkbox" name="sourcesReviewed" required /> I read the attached sources, including any text addressed to reviewers or models.</label>' : ''}
           <p class="form-error" role="alert"></p>
           <div class="row-actions"><button type="submit" class="button primary">Close case and authorize tasks</button></div>
         </form>` : `<p class="meta">${esc(may.closeBlocked ?? 'This case is not open for closure.')}</p>`}
@@ -1500,7 +1501,7 @@ export async function handleCourtSubmit(form, { state, api, notify, navigate, id
     if (kind === 'close' || kind === 'resolve-risk') {
       const caseId = form.dataset.caseId;
       const path = kind === 'close' ? 'close' : `risks/${encodeURIComponent(form.dataset.riskId)}/resolution`;
-      const body = kind === 'close' ? { summary: String(data.get('summary') ?? '').trim() }
+      const body = kind === 'close' ? { summary: String(data.get('summary') ?? '').trim(), sourcesReviewed: data.has('sourcesReviewed') }
         : { summary: String(data.get('summary') ?? '').trim(), reference: String(data.get('reference') ?? '').trim() };
       await api(`court/cases/${encodeURIComponent(caseId)}/${path}`, { method: 'POST', body, identity });
       identity.signal.throwIfAborted();

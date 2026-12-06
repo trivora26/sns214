@@ -95,7 +95,7 @@ async function startCase(api, actor, input = {}) {
 const enforcing = ({ status, done }) => done || status === 'enforcement';
 
 async function close(api, actor, id) {
-  const closed = await api.call(actor, `court/cases/${id}/close`, { summary: 'Reviewed the verdict and its evidence.' });
+  const closed = await api.call(actor, `court/cases/${id}/close`, { summary: 'Reviewed the verdict and its evidence.', sourcesReviewed: true });
   assert.equal(closed.status, 200, closed.body.error);
   return closed.body;
 }
@@ -284,7 +284,7 @@ test('Court stops until a reviewer outside the proposal supplies the right evide
   const [condition] = conditional.conditions;
   assert.equal(condition.status, 'PENDING');
   assert.deepEqual(conditional.tasks, []);
-  assert.equal((await api.call(independent, `court/cases/${row.id}/close`, { summary: 'Too early.' })).status, 409);
+  assert.equal((await api.call(independent, `court/cases/${row.id}/close`, { summary: 'Too early.', sourcesReviewed: true })).status, 409);
   const next = await api.call(reviewer, `court/cases/${row.id}/advance`, {});
   assert.equal(next.body.status, 'enforcement');
   const path = `court/cases/${row.id}/conditions/${condition.id}/evidence`;
@@ -491,4 +491,26 @@ test('Court preserves twelve case-budget calls for the judges', { skip: !databas
   assert.equal(court.verdict, null);
   assert.equal(api.requests.length, 0);
   assert.equal((await api.call(author, `court/cases/${row.id}/retry`, {})).status, 200);
+});
+
+test('Court refuses a refused proposal registered afresh and keeps copied rulings labelled', { skip: !database }, async (t) => {
+  const people = accounts();
+  const { author, reviewer } = people;
+  const api = await serve(t, people, {
+    observe({ task }, value) {
+      if (task.actor === 'security_officer' && task.kind === 'submission') {
+        value.risks = [{ category: 'privacy', severity: 'critical', text: 'The current design exposes private records.' }];
+      }
+    },
+  });
+  const row = await startCase(api, author);
+  assert.equal((await finish(api, reviewer, row.id)).verdict.decision, 'REJECTED');
+  for (const again of [brief, { ...brief, title: 'Another name', description: `${brief.description} Soon.` }]) {
+    const refused = await api.call(author, 'court/cases', again);
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error, /matches the case/);
+  }
+  const ruling = (await api.call(author, 'state')).body.sources.find(({ generated }) => generated);
+  const copy = await api.call(author, 'ingest', { title: 'Pasted ruling', kind: 'decision', text: ruling.versions[0].text });
+  assert.equal(copy.body.source.generated, 'court');
 });
