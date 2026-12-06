@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { invokeProvider, registry, simulate } from './providers.js';
+import { groqMaxOutput, invokeProvider, registry, simulate } from './providers.js';
 import { instruction, parseOutput, schemaFor } from './schema.js';
 import { roles } from './roles.js';
 
@@ -12,7 +12,11 @@ const circuitThreshold = 5;
 export const caseCallLimit = 60;
 export const judgeCallReserve = 12;
 export const parallelLimit = 4;
-export const processBudget = { recent: [], active: 0, models: new Map(), windows: new Map() };
+// Groq meters tokens per minute for each model, and four parallel calls spent that in seconds.
+const groqParallel = 2;
+const groqTokenBudget = 7000;
+const paceWaitMs = 15_000;
+export const processBudget = { recent: [], active: 0, models: new Map(), windows: new Map(), tokens: new Map() };
 
 const dataInput = (context) => '<COURT_UNTRUSTED_DATA>\n' + JSON.stringify(context)
   .replace(/[<>&]/g, (character) => '\\u00' + character.charCodeAt(0).toString(16)) + '\n</COURT_UNTRUSTED_DATA>';
@@ -120,6 +124,37 @@ export function createCourtRouter({ env, adaption, groq, allowOllama, request = 
     return () => { current.remaining += 1; };
   }
 
+  // Groq counts the input plus the largest answer a call may give against a model's per-minute tokens.
+  // Wait, for a bounded time, until this call fits; otherwise let the router use another model or pause.
+  async function pace(model, estimate, deadline) {
+    const log = (budget.tokens ??= new Map());
+    const key = modelKey(model);
+    const stop = Math.min(deadline ?? Infinity, Date.now() + paceWaitMs);
+    // At most two Groq calls run at once; the rest wait their turn inside the same bound.
+    while ((budget.groqActive ?? 0) >= groqParallel) {
+      if (Date.now() + 100 > stop) return undefined;
+      await delay(100);
+    }
+    budget.groqActive = (budget.groqActive ?? 0) + 1;
+    for (;;) {
+      const now = Date.now();
+      const kept = (log.get(key) ?? []).filter((entry) => now - entry.time < windowMs);
+      log.set(key, kept);
+      const used = kept.reduce((sum, entry) => sum + entry.tokens, 0);
+      if (used + estimate <= groqTokenBudget || !kept.length) {
+        const entry = { time: now, tokens: estimate };
+        kept.push(entry);
+        return entry;
+      }
+      const wait = kept[0].time + windowMs - now + 50;
+      if (now + wait > stop) {
+        budget.groqActive -= 1;
+        return undefined;
+      }
+      await delay(wait);
+    }
+  }
+
   async function attempt(model, task, context, schema, runtime, { retries, fallback, correction }) {
     const now = Date.now();
     budget.recent = budget.recent.filter((time) => now - time.time < 3_600_000);
@@ -134,14 +169,21 @@ export function createCourtRouter({ env, adaption, groq, allowOllama, request = 
     const slot = { time: now };
     budget.recent.push(slot);
     let reserved;
+    let paced;
     try {
       const metadata = { provider: model.provider, model: model.id, task: task.kind, actor: task.actor,
         round: task.round ?? 0, start: new Date(now).toISOString(), retries, fallback };
-      reserved = await runtime.reserve(metadata, simulated);
-      if (reserved === false) return 'daily_limit';
-      if (!reserved) return 'case_limit';
       const input = dataInput(context);
       const instructions = instruction(task, schema, correction);
+      if (!simulated && model.provider === 'groq') {
+        paced = await pace(model, Math.ceil((Buffer.byteLength(input) + Buffer.byteLength(instructions)) / 3) + groqMaxOutput, runtime.deadline);
+        // Nothing was sent or recorded; the caller tries another model or pauses and waits.
+        if (!paced) return 'rate_limit';
+      }
+      reserved = await runtime.reserve(metadata, simulated);
+      if (!reserved && paced) paced.tokens = 0;
+      if (reserved === false) return 'daily_limit';
+      if (!reserved) return 'case_limit';
       const result = await withTimeout(async (signal) => simulated
         ? { text: JSON.stringify(simulate(task, context)) }
         : invokeProvider(model, { adaption, groq, request, instructions, input, signal }));
@@ -149,7 +191,8 @@ export function createCourtRouter({ env, adaption, groq, allowOllama, request = 
       const duration = Date.now() - now;
       const outcome = result.outcome ?? (output ? 'success' : 'invalid_output');
       update(model, outcome, result.rate, duration);
-      await runtime.finish(reserved, { ...metadata, duration, outcome, tokens: result.usage }, output, simulated);
+      if (paced && result.usage?.totalTokens !== undefined) paced.tokens = result.usage.totalTokens;
+      await runtime.finish(reserved, { ...metadata, duration, outcome, tokens: result.usage, ...(result.rate?.limit && { rateLimit: result.rate.limit }) }, output, simulated);
       return outcome;
     } finally {
       if (!reserved) {
@@ -157,6 +200,7 @@ export function createCourtRouter({ env, adaption, groq, allowOllama, request = 
         releaseRate?.();
       }
       budget.active -= 1;
+      if (paced) budget.groqActive -= 1;
       releaseHosted?.();
     }
   }

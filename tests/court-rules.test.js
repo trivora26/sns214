@@ -250,3 +250,32 @@ test('Groq is used only when configured, with its own key, and reports rate limi
   assert.equal(sent.options.headers.Authorization, 'Bearer k');
   assert.deepEqual([result.outcome, result.rate.retryMs], ['rate_limit', 7000]);
 });
+
+const groqReply = (usage) => async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(simulate(task, {})) } }], usage }));
+
+test('a Groq 429 records which limit was reached and nothing of the provider message', async () => {
+  const router = createCourtRouter({ env: {}, groq: { key: 'k' }, budget: budget(),
+    request: async () => new Response(JSON.stringify({ error: { message: 'Rate limit reached for model `m` in organization `org_PRIVATE` on tokens per minute (TPM): Limit 8000, Used 6500, Requested 4600.' } }),
+      { status: 429, headers: { 'retry-after': '9', 'x-ratelimit-remaining-tokens': '1500' } }) });
+  const run = runtime();
+  assert.equal(await router.run(task, { brief: { title: 't' } }, run), 'rate_limit');
+  assert.ok(run.results.length >= 1);
+  for (const entry of run.results) {
+    assert.deepEqual(entry.rateLimit, { status: 429, kind: 'tpm', limit: 8000, used: 6500, requested: 4600, remainingTokens: 1500 });
+  }
+  assert.doesNotMatch(JSON.stringify(run.results), /org_PRIVATE|Rate limit reached/);
+});
+
+test('Groq calls are paced to the per-minute token budget and spill to another model instead of failing', async () => {
+  const sent = [];
+  const router = createCourtRouter({ env: {}, groq: { key: 'k' }, budget: budget(),
+    request: async (url, options) => { sent.push(JSON.parse(options.body)); return groqReply({ prompt_tokens: 3500, completion_tokens: 500, total_tokens: 4000 })(); } });
+  const context = { brief: { title: 'x'.repeat(5200) } };
+  const first = runtime();
+  const second = runtime();
+  assert.equal(await router.run(task, context, { ...first, deadline: Date.now() + 500 }), 'success');
+  assert.equal(await router.run(task, context, { ...second, deadline: Date.now() + 500 }), 'success');
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every((body) => body.max_completion_tokens === 1200));
+  assert.notEqual(first.results[0].model, second.results[0].model);
+});

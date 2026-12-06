@@ -26,6 +26,12 @@ Real runs, one case each, not an evaluation: a local supplier-notice case was re
 - Reopening is limited to one child per case and three per line. A proposal matching one that is not approved cannot be registered afresh.
 - Source text that reads as an instruction is withheld from models and adds a reviewer condition. Closing a sourced case requires confirming the sources were read.
 
+## Production verification status
+
+One synthetic case was run on the live site with real Groq models (2026-12-06, 18 of an approved 60 calls). The ten debater submissions succeeded on `openai/gpt-oss-120b`, `qwen/qwen3.8-27b` and `openai/gpt-oss-20b`. Cross-examination was paused by Groq rate limits after two challenges and one response. **The judges, the computed verdict, the three enforcement checks and reviewer closure have not been verified in production.** The case remains open and is labelled as a synthetic test.
+
+The recorded timings show every call inside eleven seconds, about three thousand input tokens each, with a 1,800-token answer allowance per call. The refusals are consistent with Groq's per-minute token allowance per model, but the response bodies were not kept, so this is an inference. Since then the router records which limit refused a call (kind and numbers only), reserves 1,200 answer tokens, runs at most two Groq calls at once, and waits up to fifteen seconds, inside the step allowance, for a model's token window before using another model or pausing. These changes are covered by tests with a stubbed provider and have not yet been run against the real service.
+
 ## Reliability limits
 
 `COURT_HOURLY_LIMIT` (120), `COURT_DAILY_LIMIT` (600 per department), `COURT_STEP_SECONDS` (100, at most 480), 60 calls per case with 12 held for judges, 3 retries of failed tasks. Pauses and failures leave the case without a verdict. There is no background worker: the client drives each step.

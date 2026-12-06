@@ -72,12 +72,24 @@ async function readResponse(response) {
   }
 }
 
+// Which allowance refused the call: only a category and numbers, never the provider's wording.
+export const groqMaxOutput = 1200;
+
+async function groqLimit(response) {
+  const message = String((await readResponse(response))?.error?.message ?? '');
+  const kind = /\b(TPM|RPM|TPD|RPD)\b/.exec(message)?.[1]?.toLowerCase();
+  const figure = (label) => numeric(Number(new RegExp(`${label}\\s+(\\d+)`).exec(message)?.[1]));
+  return Object.fromEntries(Object.entries({ status: response.status, kind, limit: figure('Limit'), used: figure('Used'), requested: figure('Requested'),
+    remainingTokens: header(response.headers, 'x-ratelimit-remaining-tokens'), remainingRequests: header(response.headers, 'x-ratelimit-remaining-requests') })
+    .filter(([, value]) => value !== undefined));
+}
+
 async function invokeGroq(entry, { groq, request, instructions, input, signal }) {
   const response = await request(groqEndpoint, {
     method: 'POST', redirect: 'error', signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groq.key}` },
     body: JSON.stringify({
-      model: entry.id, temperature: 0, max_completion_tokens: 1800, response_format: { type: 'json_object' },
+      model: entry.id, temperature: 0, max_completion_tokens: groqMaxOutput, response_format: { type: 'json_object' },
       reasoning_effort: entry.id.startsWith('openai/') ? 'low' : 'none',
       messages: [{ role: 'system', content: instructions }, { role: 'user', content: input }],
     }),
@@ -85,6 +97,7 @@ async function invokeGroq(entry, { groq, request, instructions, input, signal })
   const rate = { retryMs: retryAfter(response.headers) };
   // 413 is a request larger than the per-minute token allowance.
   if (!response.ok) {
+    if ([429, 413].includes(response.status)) rate.limit = await groqLimit(response);
     return { outcome: response.status === 429 ? 'rate_limit' : [401, 403].includes(response.status) ? 'auth'
       : response.status === 404 ? 'unavailable' : response.status === 400 ? 'invalid_output' : 'provider_error', rate };
   }
