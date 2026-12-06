@@ -451,9 +451,12 @@ export function findEvidence(state, query, { followup = '', history = false, bas
   }).sort((a, b) => b.score - a.score);
   // An extended passage and the sentence inside it are one piece of evidence.
   const distinct = ranked.filter((item) => !covered.has(`${item.versionId}:${item.start}`));
-  // Court records sit alongside recorded knowledge and never take more than two places from it.
-  let rulings = 0;
-  const chosen = distinct.filter((item) => !item.generated || (rulings += 1) <= 2).slice(0, limit);
+  // Court records sit alongside recorded knowledge: at most two, and never ahead of the best recorded passage.
+  const recorded = distinct.filter((item) => !item.generated);
+  const rulings = distinct.filter((item) => item.generated).slice(0, 2);
+  const chosen = (recorded.length && rulings.length
+    ? [recorded[0], rulings[0], ...recorded.slice(1, 3), ...rulings.slice(1), ...recorded.slice(3)]
+    : recorded.length ? recorded : rulings).slice(0, limit);
   return chosen.map((entry, index) => ({ ...entry, id: index + 1 }));
 }
 

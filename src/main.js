@@ -688,7 +688,7 @@ function library(decisions = false) {
       return `<article class="source-row record-card" data-row data-q="${esc(item.title.toLowerCase())}" data-kind="${esc(item.kind)}" data-project="${esc(item.project ?? '')}" data-status="${esc(statusValue)}">
         <div class="source-body">
           <h2><button type="button" class="record-open" data-action="record:${esc(item.id)}"${item.id === reading.id ? ' aria-current="true"' : ''}>${esc(item.title)}</button></h2>
-          <p class="meta">${esc(cap(item.kind))} · ${esc(item.project || 'No project')} · ${plural(item.versions.length, 'version')} · Added ${time(first?.at)} by ${esc(first?.by ?? 'Unknown')}</p>
+          <p class="meta">${item.generated === 'court' ? 'Court record, model-generated · ' : ''}${esc(cap(item.kind))} · ${esc(item.project || 'No project')} · ${plural(item.versions.length, 'version')} · Added ${time(first?.at)} by ${esc(first?.by ?? 'Unknown')}</p>
           <p class="meta">Depends on ${item.dependencies.length} · Used by ${usedBy}</p>
           <div class="row-actions">${status(statusValue)}${state.prism ? tag(`Private to ${deptName(state.department)}`, 'lock') : ''}</div>
         </div>
@@ -710,7 +710,9 @@ function citationItem(entry) {
   const released = entry.scope === 'released';
   const kind = entry.kind && !released ? `<p class="meta">${esc(cap(entry.kind))}</p>` : '';
   const action = released ? `package:${entry.sourceId}` : `evidence:${entry.sourceId}:${entry.versionId}:${entry.start ?? ''}:${entry.end ?? ''}`;
-  return `<article class="citation">${kind}<div class="row-actions">${released ? tag('Approved disclosure', 'share-2') : entry.number ? tag(`${entry.id ? `[${entry.id}] ` : ''}v${entry.number}`) : ''}${entry.underReview ? status('review required') : ''}${entry.current === false ? status(entry.versionStatus) : ''}</div>
+  const ruling = entry.generated === 'court'
+    ? `<p class="meta">Court record · written by AI roles, not independently verified${entry.court?.simulated ? ' · simulated' : ''}${state.court?.available ? ` · <a href="#court/${encodeURIComponent(entry.court?.caseId ?? '')}/verdict">${esc(cap(String(entry.court?.decision ?? '').toLowerCase().replace(/_/g, ' ')))}: open case</a>` : ''}</p>` : '';
+  return `<article class="citation">${kind}${ruling}<div class="row-actions">${released ? tag('Approved disclosure', 'share-2') : entry.number ? tag(`${entry.id ? `[${entry.id}] ` : ''}v${entry.number}`) : ''}${entry.underReview ? status('review required') : ''}${entry.current === false ? status(entry.versionStatus) : ''}</div>
   <blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, action, 'book-open', 'quiet')}</article>`;
 }
 
@@ -1276,6 +1278,7 @@ function historyDialog(id) {
     ? `<ul class="link-list">${records.map((record) => `<li>${record ? button(record.title, `versions:${record.id}`, kindIcon(record.kind), 'quiet') : '<span class="meta">Unavailable record</span>'}</li>`).join('')}</ul>`
     : '<p class="meta">None recorded.</p>';
   showDialog(item.title, `<div class="row-actions"><p class="meta">${esc(cap(item.kind))} · ${esc(item.project || 'No project')}</p>${status(item.status)}</div>
+    ${item.generated === 'court' ? notice('warning', 'Court record', 'Model-generated and not independently verified. It cannot be edited.') : ''}
     <h3>Versions</h3>
     <ul class="version-list">${newestFirst.map((entry) => {
       const change = state.changes.find((candidate) => candidate.proposed === entry.id);
@@ -1318,7 +1321,7 @@ function reviewDialog(id) {
       const item = source(hit.sourceId);
       if (!item) return '';
       return `<fieldset data-hit="${esc(item.id)}"><legend>${esc(item.title)}</legend>
-      <label>Disposition<select name="status:${esc(item.id)}"><option value="">Select a disposition</option>${opts.map((option) => `<option value="${esc(option)}">${esc(cap(option))}</option>`).join('')}</select></label>
+      <label>Disposition<select name="status:${esc(item.id)}"><option value="">Select a disposition</option>${opts.filter((option) => option !== 'updated' || !item.generated).map((option) => `<option value="${esc(option)}">${esc(cap(option))}</option>`).join('')}</select></label>
       <label class="revision" hidden>Revised guidance<textarea name="text:${esc(item.id)}" maxlength="48000" rows="4">${esc(version(item, hit.base)?.text ?? '')}</textarea></label></fieldset>`;
     }).join('')}
     <label>Review rationale<textarea name="note" required maxlength="3000" rows="3" placeholder="Record what you verified and why."></textarea></label>
@@ -1655,7 +1658,7 @@ document.addEventListener('click', async (event) => {
     const identity = session;
     courtAction.disabled = true;
     try {
-      await handleCourtClick(courtAction, { state, api, notify, identity });
+      await handleCourtClick(courtAction, { state, api, notify, identity, reload: () => load(identity) });
     } catch (error) {
       if (!identity.signal.aborted && error.name !== 'AbortError') notify(error.message, true);
     } finally {
@@ -1708,7 +1711,8 @@ document.addEventListener('submit', async (event) => {
   const courtForm = event.target.closest('form[data-court-form]');
   if (courtForm) {
     event.preventDefault();
-    await handleCourtSubmit(courtForm, { state, api, notify, navigate, identity: session });
+    const identity = session;
+      await handleCourtSubmit(courtForm, { state, api, notify, navigate, identity, reload: () => load(identity) });
     return;
   }
   const form = event.target.closest('form[data-form], form[data-prism]');

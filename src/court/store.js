@@ -81,7 +81,7 @@ export async function createCase(client, actor, title, brief, parentId = null) {
 }
 
 export async function listCases(client, query) {
-  return (await client.query(`SELECT c.id, c.title, c.status, c.parent_case_id AS "parentCaseId", v.payload->>'decision' AS decision,
+  return (await client.query(`SELECT c.id, c.title, c.status, c.parent_case_id AS "parentCaseId", v.payload->>'decision' AS decision, v.payload->>'gate' AS gate,
     (v.payload->>'score')::numeric::float8 AS score, c.created_at AS "createdAt", c.updated_at AS "updatedAt",
     COALESCE(v.simulated, false) AS simulated,
     EXISTS (SELECT FROM ${recordTable} m WHERE m.case_id = c.id AND m.kind = 'audit' AND m.payload->>'action' = 'missing'

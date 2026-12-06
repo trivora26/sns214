@@ -53,8 +53,8 @@ export function aggregate(assessments, debateRisks, brief, coverage = { security
     decision, score, judgeScores: Object.fromEntries(panel.map(({ actor, score: raw }) => [actor, raw])),
     approvedArguments: distinct(panel.map((judge) => judge.strongestFor)),
     rejectedArguments: distinct(panel.map((judge) => judge.strongestAgainst)),
-    dissent: panel.filter((judge) => judge.decision !== decision).map(({ actor, decision: vote, strongestAgainst }) =>
-      ({ actor, decision: vote, reason: strongestAgainst })),
+    dissent: panel.filter((judge) => accepted(judge) !== approval).map((judge) =>
+      ({ actor: judge.actor, decision: judge.decision, reason: accepted(judge) ? judge.strongestFor : judge.strongestAgainst })),
     risks: [...inherited, ...risks], conditions: approval ? conditions : [],
     acceptanceCriteria: approval ? distinct([brief.expectedOutcome, ...conditions.map(({ text }) => text)]) : [],
     scope: approval ? distinct([brief.objective, brief.expectedOutcome].filter((text) => typeof text === 'string' && text.trim())) : [],

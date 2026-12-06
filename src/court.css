@@ -61,11 +61,10 @@
   align-items: center;
   gap: var(--s1);
   max-width: 100%;
-  padding: 2px var(--s2);
-  border-radius: var(--r-pill);
+  padding: 1px var(--s2);
   border: 1px solid var(--border);
   font-size: var(--text-small);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -200,62 +199,13 @@
   color: var(--text-secondary);
 }
 
-.court-docket-bar-wrap {
-  display: grid;
-  gap: var(--s2);
-  padding: var(--s3) var(--s4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
-}
-
-.court-docket-bar-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s2) var(--s4);
-  font-size: var(--text-small);
-  color: var(--text-secondary);
-}
-
-.court-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s1);
-}
-
-.court-swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  display: inline-block;
-  flex: none;
-}
-
-.court-swatch-active { background: var(--secondary); }
-.court-swatch-awaiting { background: var(--accent-line); }
-.court-swatch-enforcement { background: var(--primary); }
-.court-swatch-completed { background: var(--border-control); }
-
-.court-bar-svg {
-  width: 100%;
-  height: 16px;
-  display: block;
-}
-
-.court-seg-active { fill: var(--secondary); }
-.court-seg-awaiting { fill: var(--accent-line); }
-.court-seg-enforcement { fill: var(--primary); }
-.court-seg-completed { fill: var(--border-control); }
-.court-seg-track { fill: var(--surface-muted); }
-
 /* ---------- Register & Reopen Forms ---------- */
 .court-form-panel {
   display: grid;
   gap: var(--s4);
-  padding: var(--s5);
-  background: var(--surface);
-  border: 1px solid var(--border-control);
-  border-radius: var(--r-container);
+  padding: var(--s5) 0;
+  border-top: 2px solid var(--text);
+  border-bottom: 1px solid var(--border);
 }
 
 .court-source-picker {
@@ -319,17 +269,14 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: var(--s3);
+  border-top: 2px solid var(--text);
 }
 
 .court-docket-item {
   display: grid;
-  gap: var(--s3);
-  padding: var(--s4) var(--s5);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
+  gap: var(--s2);
+  padding: var(--s4) 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .court-docket-head {
@@ -479,12 +426,11 @@
 /* ---------- Case Room: Brief, Advance, Positions ---------- */
 .court-brief-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: var(--s4);
-  padding: var(--s4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--s4) var(--s6);
+  padding: var(--s4) 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 
 .court-brief-grid div {
@@ -507,10 +453,9 @@
 .court-advance-box {
   display: grid;
   gap: var(--s3);
-  padding: var(--s4);
-  background: var(--primary-soft);
-  border: 1px solid var(--secondary);
-  border-radius: var(--r-panel);
+  padding: var(--s4) 0;
+  border-top: 2px solid var(--text);
+  border-bottom: 1px solid var(--border);
 }
 
 .court-advance-head {
@@ -740,23 +685,20 @@
 .court-judges-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: var(--s4);
-  align-items: stretch;
+  gap: var(--s6);
+  align-items: start;
 }
 
 .court-judge-card {
   display: grid;
   gap: var(--s3);
   align-content: start;
-  padding: var(--s4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
+  padding-top: var(--s4);
+  border-top: 2px solid var(--text);
 }
 
 .court-judge-card.is-missing {
-  background: var(--danger-soft);
-  border-color: var(--danger);
+  border-top-color: var(--danger);
 }
 
 .court-judge-head {
@@ -814,133 +756,72 @@
   fill: var(--danger);
 }
 
-/* Official Verdict: visibly distinct architectural block */
+/* The verdict reads as a ruling: one heavy rule, large type, the reason in a sentence. */
 .court-verdict-seal {
   display: grid;
-  gap: var(--s4);
-  padding: var(--s6);
-  background: var(--ever-bg);
-  color: var(--ever-text);
-  border: 3px solid var(--primary);
-  border-radius: var(--r-container);
+  gap: var(--s3);
+  padding: var(--s5) 0;
+  border-top: 6px solid var(--primary);
+  border-bottom: 1px solid var(--text);
 }
 
 .court-verdict-seal.is-rejected {
-  background: var(--danger-soft);
-  color: var(--text);
-  border-color: var(--danger);
-}
-
-.court-verdict-seal h2,
-.court-verdict-seal h3 {
-  color: var(--surface);
-}
-
-.court-verdict-seal.is-rejected h2,
-.court-verdict-seal.is-rejected h3 {
-  color: var(--danger-hover);
-}
-
-.court-verdict-eyebrow {
-  font-size: var(--text-small);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ever-muted);
-}
-
-.court-verdict-seal.is-rejected .court-verdict-eyebrow {
-  color: var(--danger-hover);
-}
-
-.court-verdict-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s3);
-  padding-bottom: var(--s4);
-  border-bottom: 1px solid var(--secondary);
-}
-
-.court-verdict-seal.is-rejected .court-verdict-top {
-  border-bottom-color: var(--danger);
+  border-top-color: var(--danger);
 }
 
 .court-verdict-decision {
   font-family: var(--font-display);
-  font-size: clamp(1.5rem, 1.2rem + 1vw, 2.25rem);
-  font-weight: 600;
+  font-size: var(--text-display);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  color: var(--primary);
 }
 
-.court-verdict-score {
-  font-family: var(--font-mono);
-  font-size: 1.5rem;
-  font-weight: 700;
+.court-verdict-seal.is-rejected .court-verdict-decision {
+  color: var(--danger-hover);
 }
 
 .court-verdict-gate {
-  padding: var(--s3) var(--s4);
-  background: var(--ever-hover);
-  border-left: 3px solid var(--ever-accent);
-  border-radius: 0 var(--r-control) var(--r-control) 0;
-  color: var(--ever-text);
-}
-
-.court-verdict-seal.is-rejected .court-verdict-gate {
-  background: var(--surface);
-  border-left-color: var(--danger);
-  color: var(--text);
+  max-width: 48ch;
+  font-size: var(--text-h2);
+  line-height: 1.3;
 }
 
 .court-verdict-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: var(--s4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--s5) var(--s6);
 }
 
 .court-verdict-box {
   display: grid;
   gap: var(--s2);
   align-content: start;
-  padding: var(--s3) var(--s4);
-  background: var(--ever-hover);
-  border-radius: var(--r-panel);
-}
-
-.court-verdict-seal.is-rejected .court-verdict-box {
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.court-verdict-seal .meta {
-  color: var(--ever-muted);
-}
-
-.court-verdict-seal.is-rejected .meta {
-  color: var(--text-secondary);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border-control);
 }
 
 /* ---------- Enforcement Station ---------- */
 .court-police-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: var(--s4);
+  gap: var(--s5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .court-police-card {
   display: grid;
   gap: var(--s2);
   align-content: start;
-  padding: var(--s4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
+  padding-top: var(--s3);
+  border-top: 2px solid var(--text);
 }
 
 .court-police-card.is-stop {
-  background: var(--danger-soft);
-  border-color: var(--danger);
+  border-top-color: var(--danger);
 }
 
 .court-condition-card {
@@ -1001,10 +882,7 @@
 }
 
 @media (max-width: 767px) {
-  .court-form-panel,
-  .court-inspector-panel,
-  .court-verdict-seal,
-  .court-docket-item {
+  .court-inspector-panel {
     padding: var(--s4);
   }
 
@@ -1031,3 +909,20 @@
 /* The Court heading keeps its actions together beside the title. */
 .court-ui .page-heading > div:first-child { flex: 1 1 420px; flex-direction: column; align-items: flex-start; gap: var(--s3); }
 .court-ui .page-heading > .row-actions { margin-left: auto; }
+
+.court-register { margin: 0; padding: 0; list-style: none; border-top: 2px solid var(--text); }
+.court-register li { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: var(--s2) var(--s5); padding: var(--s4) 0; border-bottom: 1px solid var(--border); }
+.court-register-date { color: var(--text-secondary); font-size: var(--text-small); }
+.court-register-outcome { font-weight: 700; color: var(--ok); }
+.court-register-outcome.is-declined { color: var(--danger-hover); }
+.court-evidence-grid { margin: 0; padding: 0; list-style: none; }
+.court-risk-text { min-width: 16rem; }
+@media (max-width: 767px) { .court-register li { grid-template-columns: minmax(0, 1fr); } }
+
+/* Evidence reads as a ruled list; only withheld or unverified text carries a mark. */
+.court-evidence-row { padding: var(--s3) 0 var(--s3) var(--s3); background: transparent; border-width: 0 0 1px; }
+.court-evidence-verified { border-left: 3px solid var(--primary); }
+.court-evidence-assumption { border-left: 3px solid var(--border-control); }
+.court-evidence-hypothesis { border-left: 3px solid var(--accent-line); }
+.court-evidence-unverified { border-left: 3px solid var(--danger); }
+.court-ui section > .section-head { margin-bottom: var(--s4); }
