@@ -299,3 +299,11 @@ test('Decision Preflight spans environments but never departments', { skip: !dat
   assert.deepEqual(await ok(planner, 'preflight', proposed), { evidence: [], open: [] });
   assert.deepEqual(await ask(buyer), noEvidence);
 });
+
+test('random text after a question finds nothing instead of reusing the previous evidence', async () => {
+  const { demo, findEvidence } = await import('../src/domain.js');
+  const followup = 'What is the production retry limit?';
+  for (const query of ['qzxvbn', 'asdf qwer', 'zzzz it']) assert.deepEqual(findEvidence(demo(), query, { followup }), [], query);
+  assert.ok(findEvidence(demo(), 'And in staging?', { followup }).length > 0);
+  assert.ok(findEvidence(demo(), 'What about it?', { followup }).length > 0);
+});

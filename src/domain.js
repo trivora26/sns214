@@ -426,7 +426,12 @@ export function findEvidence(state, query, { followup = '', history = false, bas
       });
     }
   }
-  const followupMode = !baseline && contextWords.size && (queryWords.size < 3 || /\b(it|that|they|those|them|earlier|previously|instead)\b/i.test(query));
+  // A follow-up must still be about something: a word the records use, or only a pronoun
+  // ("what about it?"). Unrecognised text never borrows the previous question's evidence.
+  const pointing = /\b(it|that|they|those|them|earlier|previously|instead)\b/i.test(query);
+  const recognised = [...queryWords].some((word) => dictionary.has(word)) || environments(query).length > 0;
+  const followupMode = !baseline && contextWords.size && (queryWords.size < 3 || pointing)
+    && (recognised || (pointing && queryWords.size === 0));
   const weight = (word) => Math.log(1 + candidates.length / (dictionary.get(word) ?? 1));
   const covered = new Set();
   let wanted = matchEnvironment ? environments(query) : [];
