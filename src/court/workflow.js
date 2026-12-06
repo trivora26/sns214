@@ -346,6 +346,7 @@ export async function advance(store, router, actor, id, requestKey, { verify, da
   if (start.response) return start.response;
 
   const withLease = (fn) => store.run(actor, async (client) => {
+    await verify?.(client);
     const row = await getCase(client, id, true);
     if (row.leaseId !== lease) throw new Problem(409, 'This Court step was replaced. Reload the current case.');
     return fn(client, row);
@@ -357,7 +358,6 @@ export async function advance(store, router, actor, id, requestKey, { verify, da
       deadline,
       // A session that ended stops further calls and keeps late output out of the record.
       reserve: async (metadata, simulated) => {
-        await verify?.();
         return withLease(async (client, row) => {
           const entries = await records(client, row.id);
           const limit = task.kind === 'assessment' ? caseCallLimit : caseCallLimit - judgeCallReserve;
@@ -369,7 +369,6 @@ export async function advance(store, router, actor, id, requestKey, { verify, da
         });
       },
       finish: async (invocation, metadata, output, simulated) => {
-        await verify?.();
         return withLease(async (client, row) => {
           await append(client, row, 'invocation', `${invocation}:result`, { id: invocation, phase: 'result', ...metadata }, { simulated });
           if (output) {

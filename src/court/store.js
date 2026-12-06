@@ -121,7 +121,9 @@ export async function children(client, id) {
 }
 
 // Model calls this department has started in the last day, across every server.
+// Parallel cases of one organization take turns, so the daily allowance cannot be spent twice.
 export async function dailyCalls(client) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('court-daily:' || coalesce(current_setting('nexus.prism_org', true), ''), 0))");
   const { rows: [row] } = await client.query(`SELECT count(*)::integer AS calls FROM ${recordTable}
     WHERE kind = 'invocation' AND payload->>'phase' = 'start' AND NOT simulated AND created_at > clock_timestamp() - interval '24 hours'`);
   return row.calls;

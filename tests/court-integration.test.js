@@ -514,3 +514,21 @@ test('Court refuses a refused proposal registered afresh and keeps copied ruling
   const copy = await api.call(author, 'ingest', { title: 'Pasted ruling', kind: 'decision', text: ruling.versions[0].text });
   assert.equal(copy.body.source.generated, 'court');
 });
+
+test('two parallel readers of the daily allowance take turns instead of both seeing it unspent', { skip: !database }, async () => {
+  const { createCourtStore, dailyCalls } = await import('../src/court/store.js');
+  const store = createCourtStore(database);
+  const actor = { workspace: `court-${randomUUID()}`, department: 'engineering' };
+  const order = [];
+  await Promise.all([1, 2].map((id) => store.run(actor, async (client) => {
+    order.push(`read ${id}`);
+    await dailyCalls(client);
+    order.push(`holding ${id}`);
+    await delay(150);
+    order.push(`done ${id}`);
+  })));
+  // The second reader may start only after the first one's transaction has finished.
+  const firstDone = order.findIndex((entry) => entry.startsWith('done'));
+  const secondHolding = order.findLastIndex((entry) => entry.startsWith('holding'));
+  assert.ok(firstDone < secondHolding, order.join(' > '));
+});

@@ -266,8 +266,12 @@ export function createApp(env = process.env, store, options = {}) {
       limits: { dailyLimit: limit(env.COURT_DAILY_LIMIT, 600), stepMs: Math.min(limit(env.COURT_STEP_SECONDS, 100), 480) * 1000 },
       router: createCourtRouter({ env, request, groq, adaption: adaptionEnabled ? adaption : undefined,
         allowOllama: !secure, reserveHosted: reserveAdaption }),
-      verifySession: demoLogin && (async (req) => {
-        if (!await store.session(req.actor.workspace, req.session)) throw new Problem(401, 'Your session ended. Choose an identity to continue.');
+      // Inside a Court write the check reads the session in the same transaction as the record it guards.
+      verifySession: demoLogin && (async (req, client) => {
+        const live = client
+          ? (await client.query('SELECT 1 FROM neural_nexus_prism.sessions WHERE id = $1 AND expires_at > statement_timestamp()', [req.session])).rowCount > 0
+          : await store.session(req.actor.workspace, req.session);
+        if (!live) throw new Problem(401, 'Your session ended. Choose an identity to continue.');
       }),
     }));
   }

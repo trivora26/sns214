@@ -133,7 +133,7 @@ export function courtRoutes({ store, router, verifySession, limits = {} }) {
     canWrite(req.actor);
     const key = req.get('Idempotency-Key');
     if (key !== undefined && !/^[A-Za-z0-9._-]{1,100}$/.test(key)) throw new Problem(400, 'Enter a valid idempotency key.');
-    const result = await advance(store, router, req.actor, req.params.id, key, { ...limits, verify: verifySession && (() => verifySession(req)) });
+    const result = await advance(store, router, req.actor, req.params.id, key, { ...limits, verify: verifySession && ((client) => verifySession(req, client)) });
     await verifySession?.(req);
     res.json(result);
   });

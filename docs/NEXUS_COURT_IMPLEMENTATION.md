@@ -49,9 +49,10 @@ Requested model `claude-opus-5-5` (native subagent, read-only, `opus`); the mode
 | Low: "no model wrote this" shown beside Court passages | Wording corrected |
 | Low: inherited risks missing from the docket count | Counted |
 | Low: unbounded step time | Capped below the case lease |
-| Low: daily limit can be exceeded by parallel cases; session check sits just outside the write | Open |
+| Low: daily limit can be exceeded by parallel cases | Parallel readers of the allowance now take turns (advisory lock; test fails without it). Not yet re-reviewed |
+| Low: session check sits just outside the write | The check now runs inside the write transaction. A sign-out that commits in the same instant can still lose the race; closing that fully needs a database grant change, not made |
 
-**These fixes were not re-reviewed.** Adaption's explanation still drops the Court label from the evidence it is given.
+**These fixes were not re-reviewed by the original reviewer.** Adaption's explanation now receives a "COURT RULING, model-generated opinion" label on Court passages (unit-tested, not yet checked against the live service).
 
 ## Tests
 

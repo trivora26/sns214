@@ -438,3 +438,13 @@ test('ADAPTION_HOURLY_LIMIT is passed as optional in preview configs and blank f
   assert.equal(first.body.adaption.status, 'generated');
   assert.equal(request.calls.length, 1);
 });
+
+test('a Court ruling is labelled as a model opinion when it is sent for explanation', async () => {
+  const { explainWithAdaption } = await import('../src/adaption.js');
+  let sent = '';
+  await explainWithAdaption({ question: 'What was decided?', config: { key: apiKey, endpoint, model: modelId },
+    evidence: [{ id: 'e1', title: 'Court record for "X"', quote: 'Outcome: approved.', generated: 'court' }, { id: 'e2', title: 'Runbook', quote: 'Retry five times.' }],
+    request: async (_url, options) => { sent = options.body; return new Response(JSON.stringify({ output_text: '{}' })); } });
+  assert.match(sent, /COURT RULING, model-generated opinion, not a recorded source: Court record/);
+  assert.doesNotMatch(sent, /COURT RULING[^"]*Runbook/);
+});
