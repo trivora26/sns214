@@ -598,7 +598,10 @@ dialog::backdrop { background: rgb(12 27 72 / .5); }
   .primary-nav { position: fixed; z-index: 20; inset: auto 0 0 0; gap: 0; padding: var(--s1) max(var(--s1), env(safe-area-inset-right)) max(var(--s1), env(safe-area-inset-bottom)) max(var(--s1), env(safe-area-inset-left)); background: var(--surface); border-top: 1px solid var(--border); }
   .primary-nav a { position: relative; flex: 1 1 0; min-width: 0; min-height: 50px; padding: var(--s1) 2px; font-size: 0.8125rem; }
   .primary-nav .nav-count { position: absolute; top: 3px; right: 4px; min-width: 16px; padding: 0 3px; font-size: 0.6875rem; line-height: 16px; }
-  .subnav { margin: calc(-1 * var(--s2)) calc(-1 * var(--gutter-r)) var(--s4) calc(-1 * var(--gutter-l)); padding-inline: calc(var(--gutter-l) - var(--s3)) 0; }
+  .subnav { margin: calc(-1 * var(--s2)) 0 var(--s4); }
+  .subnav ul { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--s2); overflow: visible; }
+  .subnav li { flex: auto; }
+  .subnav a { display: flex; justify-content: center; width: 100%; padding: 0 var(--s2); white-space: normal; text-align: center; }
 
   /* Page frame and type scale */
   main { padding: var(--s4) var(--gutter-r) var(--s6) var(--gutter-l); }

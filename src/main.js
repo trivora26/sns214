@@ -585,8 +585,7 @@ function overview() {
           ? `<ul class="attention-list">${changeRows}${releaseRows}</ul>
             ${open.length > 4 ? `<p class="meta">${open.length - 4} more in Memory PR.</p>` : ''}
             ${pendingReleases.length > 4 ? `<p class="meta">${pendingReleases.length - 4} more in Privacy Control Center.</p>` : ''}`
-          : `<p class="attention-empty">No reviews are waiting.</p>
-            <div class="row-actions">${emptyAction}${state.demo && latest ? button('Reset demo', 'reset', 'history', 'danger') : ''}</div>`}
+          : `<div class="row-actions">${emptyAction}${state.demo && latest ? button('Reset demo', 'reset', 'history', 'danger') : ''}</div>`}
       </section>
       ${trace}
     </div>
@@ -609,7 +608,7 @@ function recordPane() {
     : '<p class="meta">No recorded links.</p>';
   return `<section class="record-detail" id="record-detail" tabindex="-1" aria-label="Reading pane">
     <button type="button" class="button quiet record-back" data-action="record-back">Back to records</button>
-    <p class="meta">${esc(`${cap(item.kind)} · ${item.project || 'No project'}`)}</p>
+    <p class="meta">${esc(`${cap(item.kind)} · ${item.project || 'No project'}`)}${state.prism ? ` · Private to ${esc(deptName(state.department))}` : ''}</p>
     <p class="record-heading">${esc(item.title)}</p>
     ${shown ? `<p class="meta">${esc(shown.origin)} · ${esc(shown.by)} · ${time(shown.at)}</p>
     <div class="field record-version"><label for="record-version">Version shown</label><select id="record-version">${[...item.versions].reverse().map((entry) => `<option value="${esc(entry.id)}"${entry.id === shown.id ? ' selected' : ''}>${esc(`Version ${entry.number}${entry.id === item.current ? ' · current' : ''}`)}</option>`).join('')}</select></div>
@@ -690,9 +689,9 @@ function library(decisions = false) {
           <h2><button type="button" class="record-open" data-action="record:${esc(item.id)}"${item.id === reading.id ? ' aria-current="true"' : ''}>${esc(item.title)}</button></h2>
           <p class="meta">${item.generated === 'court' ? 'Court record, model-generated · ' : ''}${esc(cap(item.kind))} · ${esc(item.project || 'No project')} · ${plural(item.versions.length, 'version')} · Added ${time(first?.at)} by ${esc(first?.by ?? 'Unknown')}</p>
           <p class="meta">Depends on ${item.dependencies.length} · Used by ${usedBy}</p>
-          <div class="row-actions">${status(statusValue)}${state.prism ? tag(`Private to ${deptName(state.department)}`, 'lock') : ''}</div>
+          <div class="row-actions">${status(statusValue)}</div>
         </div>
-        <div class="row-actions"><button class="button" data-action="versions:${esc(item.id)}">${icon('history')}Versions<span class="visually-hidden"> of ${esc(item.title)}</span></button>${canWrite() ? `<button class="button quiet" data-action="ingest:${esc(item.id)}">${icon('plus')}New version<span class="visually-hidden"> of ${esc(item.title)}</span></button>` : ''}</div>
+        <div class="row-actions"><button class="button quiet" data-action="versions:${esc(item.id)}">${icon('history')}Versions<span class="visually-hidden"> of ${esc(item.title)}</span></button>${canWrite() ? `<button class="button quiet" data-action="ingest:${esc(item.id)}">${icon('plus')}New version<span class="visually-hidden"> of ${esc(item.title)}</span></button>` : ''}</div>
       </article>`;
     }).join('')}</div></section>
     ${recordPane()}
@@ -809,7 +808,7 @@ function askView() {
     <section class="panel ask-panel"><form data-form="ask">
       <div class="field"><label for="question">Your question</label><textarea id="question" name="query" required maxlength="1000" placeholder="${state.prism ? 'What is the BRACKET-12 delivery delay?' : 'What is the current production retry limit?'}"></textarea></div>
       ${state.prism ? `<div class="field"><label for="ask-scope">Search scope</label><select id="ask-scope" name="scope"><option value="vault" ${askScope === 'vault' ? 'selected' : ''}>My departmental vault</option><option value="released" ${askScope === 'released' ? 'selected' : ''}>Approved delivery packages</option></select></div><p class="hint">Approved packages cover delivery facts only. Historical versions apply to your vault.</p>` : ''}
-      <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}${state.adaption ? `<label class="check"><input type="checkbox" name="adaption"> Explain with Adaption (${esc(state.adaption.model)})</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>${state.adaption ? '<p class="hint">Explain with Adaption sends your question and the matched passages to Adaption, an outside AI service. Use made-up text only.</p>' : ''}
+      <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"${askScope === 'released' ? ' disabled' : ''}> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}${state.adaption ? `<label class="check"><input type="checkbox" name="adaption"> Explain with Adaption (${esc(state.adaption.model)})</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>${state.adaption ? '<p class="hint">Explain with Adaption sends your question and the matched passages to Adaption, an outside AI service. Use made-up text only.</p>' : ''}
       <p class="meta" role="status" data-busy="Searching evidence…"></p>
     </form>
     <div class="ask-samples" role="group" aria-label="Sample questions"><p class="meta">Or try a sample question</p>${sampleQuestions(askScope)
@@ -1222,7 +1221,7 @@ async function refreshVisibleReleases() {
     const before = briefingReleases();
     void syncPrismView(session).then(() => {
       if (selectedPage() === 'overview' && briefingReleases() !== before) render();
-    });
+    }).catch(() => {});
   }
   const current = response;
   const packageDialog = dialog.open && dialog.dataset.packageId;
@@ -1559,6 +1558,8 @@ async function act(target, identity) {
       return form.requestSubmit();
     }
     case 'new-question':
+      evidenceRequests.abort();
+      evidenceRequests = new AbortController();
       response = undefined;
       question = '';
       render();
@@ -1694,7 +1695,17 @@ document.addEventListener('click', async (event) => {
   }
 });
 
+// Approved packages hold current released facts only, so history applies to the vault scope.
+function syncAskScope(form) {
+  const history = form?.elements.history;
+  if (!history || !form.elements.scope) return;
+  const released = form.elements.scope.value === 'released';
+  history.disabled = released;
+  if (released) history.checked = false;
+}
+
 document.addEventListener('change', (event) => {
+  if (event.target.id === 'ask-scope') syncAskScope(event.target.form);
   if (event.target.id === 'record-version') {
     reading.version = event.target.value;
     showRecord();
@@ -1726,8 +1737,15 @@ document.addEventListener('submit', async (event) => {
   const courtForm = event.target.closest('form[data-court-form]');
   if (courtForm) {
     event.preventDefault();
+    // A second Enter or click while the first request runs must not register the case twice.
+    if (courtForm.dataset.sending) return;
+    courtForm.dataset.sending = 'true';
     const identity = session;
+    try {
       await handleCourtSubmit(courtForm, { state, api, notify, navigate, identity, reload: () => load(identity) });
+    } finally {
+      delete courtForm.dataset.sending;
+    }
     return;
   }
   const form = event.target.closest('form[data-form], form[data-prism]');
@@ -1783,6 +1801,7 @@ document.addEventListener('submit', async (event) => {
         const nextForm = root.querySelector('[data-form="ask"]');
         nextForm.elements.history.checked = data.has('history');
         if (nextForm.elements.scope) nextForm.elements.scope.value = scope;
+        syncAskScope(nextForm);
         if (nextForm.elements.model) nextForm.elements.model.checked = data.has('model');
         if (nextForm.elements.adaption) nextForm.elements.adaption.checked = data.has('adaption');
         document.querySelector('#question').focus();
@@ -1857,7 +1876,7 @@ addEventListener('hashchange', () => {
     const before = briefingReleases();
     void syncPrismView(session).then(() => {
       if (['overview', 'ci', 'reviews'].includes(selectedPage()) && briefingReleases() !== before) render();
-    });
+    }).catch(() => {});
   }
 });
 root.innerHTML = '<main id="main" tabindex="-1" class="login"><p role="status">Loading workspace…</p></main>';

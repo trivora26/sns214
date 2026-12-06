@@ -31,6 +31,9 @@ test('seeded questions are answered with the right value, citation, position and
     const ask = async (question, scope) => {
       await page.getByLabel('Your question').fill(question);
       await page.getByLabel('Search scope').selectOption(scope);
+      // History applies to the vault only; approved packages hold current released facts.
+      if (scope === 'released') await expect(page.getByLabel('Include historical versions')).toBeDisabled();
+      else await expect(page.getByLabel('Include historical versions')).toBeEnabled();
       const reply = page.waitForResponse((response) => response.url().endsWith('/api/ask'));
       await page.getByRole('button', { name: 'Search evidence' }).click();
       const response = await reply;

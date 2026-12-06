@@ -329,7 +329,7 @@ function renderModelsDisclosure(modelsInfo) {
   if (!modelsInfo) return '';
   const providers = Array.isArray(modelsInfo.providers) ? modelsInfo.providers : [];
   return `<details class="inspector">
-    <summary>Court model registry (${providers.length} ${providers.length === 1 ? 'provider' : 'providers'}${modelsInfo.simulated ? ' · Simulated mode' : ''})</summary>
+    <summary>Court model registry (${providers.length ? `${providers.length} ${providers.length === 1 ? 'provider' : 'providers'}` : 'none configured'}${modelsInfo.simulated ? ' · Simulated mode' : ''})</summary>
     <div>
       ${modelsInfo.simulated ? notice('warning', 'Simulated model provider active', 'Deterministic synthetic responses are active for testing. All generated records are tagged simulated.') : ''}
       ${providers.length ? `<div class="court-table-wrap"><table class="court-table">
@@ -342,7 +342,7 @@ function renderModelsDisclosure(modelsInfo) {
             <td>${esc(m.status ?? 'unknown')}</td>
           </tr>`)).join('')}
         </tbody>
-      </table></div>` : '<p class="meta">No providers reported by the server.</p>'}
+      </table></div>` : '<p class="meta">No model provider is configured on this server, so a case cannot be run.</p>'}
     </div>
   </details>`;
 }
@@ -371,6 +371,7 @@ function renderCaseItem(item) {
 function renderBriefing(state) {
   const cases = court.cases;
   const visibleCases = filterCases(cases, court.bucketFilter);
+  const noCases = cases.length === 0 && court.casesLoaded && !court.casesError && !court.searchQuery && court.bucketFilter === 'all';
   const anySimulated = Boolean(court.modelsInfo?.simulated) || cases.some((c) => c.simulated);
   const writeAllowed = canWrite(state);
   const waiting = cases.filter((c) => c.status === 'enforcement').length;
@@ -392,7 +393,7 @@ function renderBriefing(state) {
     ${!writeAllowed ? notice('info', 'Read-only court access', 'You can read your department’s cases. Contributors and reviewers register and run them.') : ''}
     ${court.registerOpen && writeAllowed ? renderRegisterForm(state) : ''}
 
-    <section class="section-block" aria-labelledby="court-briefing-summary">
+    ${noCases ? '' : `<section class="section-block" aria-labelledby="court-briefing-summary">
       <div class="section-head">
         <div>
           <h2 id="court-briefing-summary">Court Briefing</h2>
@@ -407,16 +408,16 @@ function renderBriefing(state) {
           <span class="court-metric-note">${esc(note)}</span>
         </button>`).join('')}
       </div>
-    </section>
+    </section>`}
 
     <section class="section-block" aria-labelledby="court-docket-title">
       <div class="section-head">
         <div>
           <h2 id="court-docket-title">Case Docket</h2>
-          <p class="meta">${court.searchQuery ? `Search results for “${esc(court.searchQuery)}” · ` : ''}Showing ${visibleCases.length} of ${cases.length} cases.</p>
+          <p class="meta">${court.searchQuery ? `Search results for “${esc(court.searchQuery)}” · ` : ''}${noCases ? 'Nothing is on the docket.' : `Showing ${visibleCases.length} of ${cases.length} cases.`}</p>
         </div>
       </div>
-      <div class="court-toolbar">
+      ${noCases ? '' : `<div class="court-toolbar">
         <form class="court-search-form" data-court-form="search">
           <div class="field">
             <label for="court-search-q">Search cases</label>
@@ -425,15 +426,14 @@ function renderBriefing(state) {
           <button type="submit" class="button">${icon('search')}Search</button>
           ${court.searchQuery ? `<button type="button" class="button quiet" data-court-action="clear-search">Clear</button>` : ''}
         </form>
-      </div>
+      </div>`}
       ${court.casesError ? `${notice('danger', 'Unable to load court cases', court.casesError)}<div class="row-actions"><button type="button" class="button primary" data-court-action="refresh-briefing">Retry</button></div>`
         : court.loadingCases && !court.casesLoaded ? '<p class="meta" role="status">Loading court docket…</p>'
           : visibleCases.length ? `<ul class="court-docket-list">${visibleCases.map(renderCaseItem).join('')}</ul>`
             : empty(court.searchQuery || court.bucketFilter !== 'all' ? 'No matching cases' : 'No court cases registered yet', {
               purpose: 'Nexus Court examines consequential proposals against your department’s own sources.',
-              reason: court.searchQuery || court.bucketFilter !== 'all' ? 'No cases match the current search or filter.' : 'No cases have been registered for this department yet.',
-              nextAction: writeAllowed ? 'Register a case with a proposal, an objective, an expected outcome and optional sources.' : 'Wait for a contributor or reviewer in your department to register a case.',
-              outcome: 'A case advances through debate, judgment, a computed verdict and human closure.',
+              reason: court.searchQuery || court.bucketFilter !== 'all' ? 'No cases match the current search or filter.' : '',
+              nextAction: writeAllowed ? '' : 'A contributor or reviewer in your department registers cases.',
               actionHtml: writeAllowed && !court.registerOpen ? `<button type="button" class="button primary" data-court-action="toggle-register">${icon('plus')}Register first case</button>` : '',
             })}
     </section>
