@@ -84,23 +84,15 @@ test('shows the primary destinations and supports keyboard focus at a narrow vie
   await expect(page.getByRole('main')).toBeFocused();
   await expect(page).toHaveURL(/#library$/);
 
-  const menu = page.getByRole('button', { name: 'Menu', exact: true });
-  await menu.click();
-  await expect(menu).toHaveAttribute('aria-expanded', 'true');
   const navigation = page.getByRole('navigation', { name: 'Workspace navigation' });
   // Legacy mode has no departmental sharing, so it shows no Sharing destination.
   // Another test may have opened a Memory PR on the shared demo, so Memory may carry a count.
   const memory = navigation.getByRole('link', { name: /^Memory( \d+ open reviews?)?$/ });
-  await expect(navigation.getByRole('link')).toHaveText(['Briefing', /^Memory( \d+ open reviews?)?$/, 'Discover'], { useInnerText: true });
+  await expect(navigation.getByRole('link')).toHaveText(['Briefing', /^Memory( \d+ open reviews?)?$/, 'Explore'], { useInnerText: true });
   await expect(memory).toHaveAttribute('aria-current', 'true');
-  await expect(memory).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(menu).toHaveAttribute('aria-expanded', 'false');
-  await expect(menu).toBeFocused();
-  await menu.click();
-  // Choosing the destination already shown closes the drawer and keeps the page.
+  // The bar stays on screen, and choosing the destination already shown keeps the page.
+  await expect(memory).toBeInViewport({ ratio: 1 });
   await memory.click();
   await expect(page).toHaveURL(/#library$/);
-  await expect(menu).toHaveAttribute('aria-expanded', 'false');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });

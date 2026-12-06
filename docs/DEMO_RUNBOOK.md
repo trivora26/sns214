@@ -22,9 +22,9 @@ Anyone with the link can use any role, so do the run in one sitting.
 | --- | --- | --- | --- | --- |
 | 1 | Independent Reviewer | **Briefing**, then **Inspect impact** | Before and after text; a diagram from the commitment to 4 records | "A supplier date changed. These four records relied on it, through links people recorded." |
 | 2 | Reviewer | **Review Memory PR**. Set each of the four records to **Confirmed valid**, add a rationale, **Approve and apply**, then **Confirm approval** | The change is approved; both versions are kept | "A person decides. Nothing is rewritten automatically." |
-| 3 | Reviewer | **Discover → ECHO Radar** | The current bracket issue paired with the past pump incident, with shared terms | "A possible match from another project, found by shared wording. It is not a verified cause." |
+| 3 | Reviewer | **Explore → ECHO Radar** | The current bracket issue paired with the past pump incident, with shared terms | "A possible match from another project, found by shared wording. It is not a verified cause." |
 | 4 | Production Planner (sign out first) | **Sharing** | One released package with four facts | "Production sees four approved facts, not the source." |
-| 5 | Planner | **Discover → Ask Nexus**, scope **Approved delivery packages**, ask `What is the BRACKET-12 delivery delay?` | A cited answer: 14 days | "The citation is the released package." |
+| 5 | Planner | **Explore → Ask Nexus**, scope **Approved delivery packages**, ask `What is the BRACKET-12 delivery delay?` | A cited answer: 14 days | "The citation is the released package." |
 | 6 | Planner | Ask `What is the negotiated BRACKET-12 price?` | No private evidence | "The price stays in Procurement." |
 | 7 | Procurement Buyer | **Sharing**: propose a release from the delivery status record: component `VALVE-4`, 7 days, `possible`, `planned`, expiry a few days ahead | Pending; the buyer has no approve button | "The proposer cannot approve." |
 | 8 | Reviewer | **Sharing**: approve it, then **Revoke** the BRACKET-12 release | One approved, one revoked | "Approval and withdrawal are both explicit." |

@@ -41,8 +41,6 @@ import hourglass from 'lucide-static/icons/hourglass.svg?raw';
 import ban from 'lucide-static/icons/ban.svg?raw';
 import circle_slash from 'lucide-static/icons/circle-slash.svg?raw';
 import info from 'lucide-static/icons/info.svg?raw';
-import panel_left_close from 'lucide-static/icons/panel-left-close.svg?raw';
-import panel_left_open from 'lucide-static/icons/panel-left-open.svg?raw';
 import file_diff from 'lucide-static/icons/file-diff.svg?raw';
 
 const glyphs = {
@@ -55,8 +53,8 @@ const glyphs = {
   'landmark': landmark, 'briefcase': briefcase, 'wrench': wrench, 'package': package_box, 'truck': truck,
   'log-out': log_out, 'circle-check': circle_check, 'circle-alert': circle_alert, 'circle-x': circle_x,
   'circle-help': circle_help, 'triangle-alert': triangle_alert, 'clock': clock, 'hourglass': hourglass,
-  'ban': ban, 'circle-slash': circle_slash, 'info': info, 'panel-left-close': panel_left_close,
-  'panel-left-open': panel_left_open, 'file-diff': file_diff,
+  'ban': ban, 'circle-slash': circle_slash, 'info': info,
+  'file-diff': file_diff,
 };
 
 export const icon = (name) => `<span class="icon" aria-hidden="true">${glyphs[name] ?? ''}</span>`;

@@ -5,24 +5,24 @@ import benchmark from '../bench/results/summary.json';
 import { icon, esc, cap, status, tag, dept, deptName, time, notice, empty, inspector, foldToggle } from './ui.js';
 import { boundaryArt, knowledgeMapArt, lineageArt, lineageModel, markChangedWords, changedWordSnippet } from './art.js';
 
-// Four primary destinations. Memory and Discover hold sub-pages shown as tabs; every
+// Four primary destinations. Memory and Explore hold sub-pages shown as tabs; every
 // sub-page keeps its own hash, so old links still open the same page.
-const briefingLink = ['overview', 'Briefing', 'layout-dashboard'];
+const briefingLink = ['overview', 'Briefing'];
 const sections = [
-  ['Memory', 'database', [
+  ['Memory', [
     ['library', 'Knowledge Library'], ['decisions', 'Decision DNA'], ['timeline', 'Knowledge Timeline'], ['reviews', 'Memory PR'],
   ]],
-  ['Discover', 'search', [
+  ['Explore', [
     ['ask', 'Ask Nexus'], ['radar', 'ECHO Radar'], ['ci', 'Knowledge CI'], ['preflight', 'Decision Preflight'],
   ]],
 ];
 // Sharing exists only in PRISM mode; legacy mode shows no destination that leads nowhere.
-const sharingLink = ['prism', 'Sharing', 'share-2'];
-const courtLink = ['court', 'Court', 'landmark'];
-const pageNames = () => [['overview', 'Briefing'], ...sections.flatMap(([, , entries]) => entries),
+const sharingLink = ['prism', 'Sharing'];
+const courtLink = ['court', 'Court'];
+const pageNames = () => [['overview', 'Briefing'], ...sections.flatMap(([, entries]) => entries),
   ...(state?.prism ? [['prism', 'Privacy Control Center']] : []),
   ...(state?.court?.available ? [['court', 'Nexus Court']] : [])];
-const sectionOf = (page) => sections.find(([, , entries]) => entries.some(([id]) => id === page));
+const sectionOf = (page) => sections.find(([, entries]) => entries.some(([id]) => id === page));
 const deliveryPurpose = 'delivery-planning';
 const root = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -37,11 +37,11 @@ let question = '';
 // A question is context only for the next one asked in the same search scope.
 let questionScope;
 let selectedChange;
-let mobileOpen = false;
 let askedReleased = false;
-let sidebarCollapsed = false;
 let prismView;
 let mapOpen = false;
+// Memory reading pane: the chosen record and version. On a phone the pane replaces the list.
+let reading = { id: undefined, version: undefined, open: false };
 let proposeOpen = false;
 let session = new AbortController();
 let evidenceRequests = new AbortController();
@@ -78,6 +78,7 @@ function switchIdentity(next) {
   askedReleased = false;
   mapOpen = false;
   proposeOpen = false;
+  reading = { id: undefined, version: undefined, open: false };
   releasedQuestionsShown.clear();
   clearInterval(releaseRefresh);
   prismRead += 1;
@@ -86,7 +87,6 @@ function switchIdentity(next) {
   if (token) sessionStorage.setItem('nexus_access', token);
   else sessionStorage.removeItem('nexus_access');
   state = selectedChange = undefined;
-  mobileOpen = false;
   if (dialog.open) dialog.close();
   dialog.replaceChildren();
   clearTimeout(notify.timer);
@@ -491,6 +491,45 @@ function streamSection() {
   </section>`;
 }
 
+// The records the leading change reaches, along recorded dependency links only.
+function dependencyTrace(change) {
+  const root = change && source(change.sourceId);
+  const hits = (change?.affected ?? []).filter((hit) => source(hit.sourceId));
+  if (!root || !hits.length) return '';
+  const base = version(root, change.base);
+  const proposed = version(root, change.proposed);
+  const via = (hit) => hit.path.length === 2 ? 'Direct link'
+    : `Through ${hit.path.slice(1, -1).map((id) => source(id)?.title ?? 'an unavailable record').join(', then ')}`;
+  return `<aside class="overview-trace" aria-labelledby="overview-trace-title">
+    <h2 id="overview-trace-title">Change reaches ${plural(change.affected.length, 'record')}</h2>
+    <p class="trace-origin"><strong>${esc(root.title)}</strong><span>${base && proposed ? `Version ${base.number} → ${proposed.number}, proposed` : 'Proposed change'}</span></p>
+    <ul class="trace-branches">${hits.slice(0, 6).map((hit) => {
+      const record = source(hit.sourceId);
+      return `<li><button type="button" class="trace-link" data-action="evidence:${esc(record.id)}:${esc(hit.base)}" aria-label="${esc(`Read ${record.title}, reached by this change`)}">${esc(record.title)}</button><span>${esc(`${cap(record.kind)} · ${via(hit)}`)}</span></li>`;
+    }).join('')}</ul>
+    ${hits.length > 6 ? `<p class="meta">${hits.length - 6} more in Knowledge CI.</p>` : ''}
+  </aside>`;
+}
+
+// The newest delivery release that is live now, as this identity is allowed to see it.
+function currentRelease() {
+  if (!state.prism) return undefined;
+  const live = (item) => Date.parse(item.expiresAt) > Date.now();
+  return (prismView?.incoming ?? []).find(live)
+    ?? (prismView?.outgoing ?? []).find((item) => item.status === 'approved' && live(item));
+}
+
+function releaseAside(item, css) {
+  if (!item) return '';
+  const from = item.originDepartment ?? item.ownerDepartment;
+  return `<aside class="${css} overview-release" aria-labelledby="release-aside-title">
+    <h2 id="release-aside-title">Approved delivery update</h2>
+    <p class="meta">${esc(`${from ? deptName(from) : 'Releasing department'} → ${deptName(item.recipientDepartment)}`)}</p>
+    ${packageFields(item.fields)}
+    <p>${link('Open sharing', 'prism', 'quiet', 'Open this live release in Sharing')}</p>
+  </aside>`;
+}
+
 function overview() {
   const open = pending();
   const pendingReleases = state.prism ? (prismView?.outgoing ?? []).filter((item) => item.status === 'pending') : [];
@@ -529,9 +568,14 @@ function overview() {
     : simulation ? button('Simulate policy update', 'propose', 'git-branch', 'primary')
       : latest ? button('View change impact', `change:${latest.id}`, 'workflow', 'primary')
         : link('Open Knowledge Library', 'library', 'primary');
+  // A reader has no source change to trace, so the live release sits beside the lead instead.
+  const live = currentRelease();
+  const leadRelease = !open.length && state.role === 'reader' && Boolean(live);
+  const trace = leadRelease ? releaseAside(live, 'overview-trace') : dependencyTrace(open[0]);
+  const release = leadRelease ? '' : releaseAside(live, 'section-block');
   return `<div class="page overview-page">
-    <div class="overview-lead">
-      <header class="overview-head"><h1>Briefing</h1></header>
+    <header class="page-heading overview-head"><div><h1>Briefing</h1>${state.department ? `<p>${esc(deptName(state.department))}</p>` : ''}</div></header>
+    <div class="overview-lead${trace ? ' has-trace' : ''}">
       <section class="panel overview-attention${attentionCount ? ' has-attention' : ''}" aria-labelledby="attention-title">
         <div class="attention-head">
           <h2 id="attention-title">Needs your attention</h2>
@@ -544,11 +588,49 @@ function overview() {
           : `<p class="attention-empty">No reviews are waiting.</p>
             <div class="row-actions">${emptyAction}${state.demo && latest ? button('Reset demo', 'reset', 'history', 'danger') : ''}</div>`}
       </section>
+      ${trace}
     </div>
-    ${streamSection()}
+    <div class="overview-body${release ? ' has-release' : ''}">
+      ${streamSection()}
+      ${release}
+    </div>
     ${knowledgeMapSection()}
     ${state.demo ? `<div class="overview-bench">${evaluationCard()}</div>` : ''}
   </div>`;
+}
+
+// Reading pane beside the Memory index: one record, the chosen version and its recorded links.
+function recordPane() {
+  const item = source(reading.id);
+  if (!item) return '<section class="record-detail" id="record-detail" tabindex="-1" aria-label="Reading pane"><p class="meta">Select a record to read its evidence here.</p></section>';
+  const shown = version(item, reading.version) ?? version(item);
+  const links = (records) => records.length
+    ? `<ul class="link-list">${records.map((record) => `<li>${record ? `<button type="button" class="button quiet" data-action="record:${esc(record.id)}" aria-label="${esc(`Show linked record ${record.title}`)}">${esc(record.title)}</button>` : '<span class="meta">Unavailable record</span>'}</li>`).join('')}</ul>`
+    : '<p class="meta">No recorded links.</p>';
+  return `<section class="record-detail" id="record-detail" tabindex="-1" aria-label="Reading pane">
+    <button type="button" class="button quiet record-back" data-action="record-back">Back to records</button>
+    <p class="meta">${esc(`${cap(item.kind)} · ${item.project || 'No project'}`)}</p>
+    <p class="record-heading">${esc(item.title)}</p>
+    ${shown ? `<p class="meta">${esc(shown.origin)} · ${esc(shown.by)} · ${time(shown.at)}</p>
+    <div class="field record-version"><label for="record-version">Version shown</label><select id="record-version">${[...item.versions].reverse().map((entry) => `<option value="${esc(entry.id)}"${entry.id === shown.id ? ' selected' : ''}>${esc(`Version ${entry.number}${entry.id === item.current ? ' · current' : ''}`)}</option>`).join('')}</select></div>
+    <blockquote class="record-text">${esc(shown.text)}</blockquote>` : '<p>No version of this record is available.</p>'}
+    <details class="record-links"><summary>Recorded relationships</summary>
+      <div><h3>Depends on</h3>${links(item.dependencies.map((id) => source(id)))}
+      <h3>Used by</h3>${links(state.sources.filter((entry) => entry.dependencies.includes(item.id)))}</div>
+    </details>
+  </section>`;
+}
+
+// Updates the pane in place, so typed filters and the list position stay as they were.
+function showRecord() {
+  const pane = root.querySelector('#record-detail');
+  if (!pane) return;
+  pane.outerHTML = recordPane();
+  root.querySelector('.memory-split')?.classList.toggle('is-reading', reading.open);
+  for (const control of root.querySelectorAll('.record-open')) {
+    if (control.dataset.action === `record:${reading.id}`) control.setAttribute('aria-current', 'true');
+    else control.removeAttribute('aria-current');
+  }
 }
 
 function library(decisions = false) {
@@ -581,6 +663,7 @@ function library(decisions = false) {
         outcome: 'Approved delivery packages appear in Privacy Control Center.',
       })}</div>`;
   }
+  if (!items.some((item) => item.id === reading.id) && !(reading.open && source(reading.id))) reading = { id: items[0].id, version: undefined, open: false };
   const kinds = distinct(items.map((item) => item.kind));
   const projects = distinct(items.map((item) => item.project));
   const statuses = distinct(items.map((item) => rowStatus(item)));
@@ -597,21 +680,23 @@ function library(decisions = false) {
       <p class="meta" role="status" data-count>Showing ${items.length} of ${items.length}</p>
       <div class="empty" data-none hidden><strong>No sources match these filters.</strong> <button class="button" data-action="clear-filters">Clear filters</button></div>
     </section>
-    <section class="section-block"><div class="source-list">${items.map((item) => {
+    <div class="memory-split${reading.open ? ' is-reading' : ''}">
+    <section class="memory-index" aria-label="Records"><div class="source-list">${items.map((item) => {
       const statusValue = rowStatus(item);
       const usedBy = state.sources.filter((entry) => entry.dependencies.includes(item.id)).length;
       const first = item.versions[0];
       return `<article class="source-row record-card" data-row data-q="${esc(item.title.toLowerCase())}" data-kind="${esc(item.kind)}" data-project="${esc(item.project ?? '')}" data-status="${esc(statusValue)}">
         <div class="source-body">
-          <h2>${esc(item.title)}</h2>
+          <h2><button type="button" class="record-open" data-action="record:${esc(item.id)}"${item.id === reading.id ? ' aria-current="true"' : ''}>${esc(item.title)}</button></h2>
           <p class="meta">${esc(cap(item.kind))} · ${esc(item.project || 'No project')} · ${plural(item.versions.length, 'version')} · Added ${time(first?.at)} by ${esc(first?.by ?? 'Unknown')}</p>
           <p class="meta">Depends on ${item.dependencies.length} · Used by ${usedBy}</p>
           <div class="row-actions">${status(statusValue)}${state.prism ? tag(`Private to ${deptName(state.department)}`, 'lock') : ''}</div>
-          ${decisions ? `<blockquote>${esc(version(item)?.text ?? '')}</blockquote>` : ''}
         </div>
         <div class="row-actions"><button class="button" data-action="versions:${esc(item.id)}">${icon('history')}Versions<span class="visually-hidden"> of ${esc(item.title)}</span></button>${canWrite() ? `<button class="button quiet" data-action="ingest:${esc(item.id)}">${icon('plus')}New version<span class="visually-hidden"> of ${esc(item.title)}</span></button>` : ''}</div>
       </article>`;
     }).join('')}</div></section>
+    ${recordPane()}
+    </div>
   </div>`;
 }
 
@@ -710,7 +795,7 @@ function askAnswer() {
 function askView() {
   const askScope = !canWrite() || (response && askedReleased) ? 'released' : 'vault';
   return `${heading('Ask Nexus', 'Search recorded sources. Results are quoted evidence you can open.')}
-  <div class="page">
+  <div class="page ask-split"><div class="ask-main">
     <section class="panel ask-panel"><form data-form="ask">
       <div class="field"><label for="question">Your question</label><textarea id="question" name="query" required maxlength="1000" placeholder="What is the current production retry limit?"></textarea></div>
       ${state.prism ? `<div class="field"><label for="ask-scope">Search scope</label><select id="ask-scope" name="scope"><option value="vault" ${askScope === 'vault' ? 'selected' : ''}>My departmental vault</option><option value="released" ${askScope === 'released' ? 'selected' : ''}>Approved delivery packages</option></select></div><p class="hint">Approved packages cover delivery facts only. Historical versions apply to your vault.</p>` : ''}
@@ -727,7 +812,11 @@ function askView() {
         outcome: 'Quoted passages appear here with links to open the full record.',
         kind: 'general',
       })}
-  </div>`;
+  </div>
+  <aside class="section-block ask-scope-note" aria-labelledby="scope-note-title"><h2 id="scope-note-title">What gets searched</h2>
+    <p>Results quote sources recorded in your vault. Historical versions are searched only when you include them.</p>
+    ${state.prism ? '<p>Approved packages hold only released delivery facts. The two scopes are searched separately.</p>' : ''}
+  </aside></div>`;
 }
 
 const USABLE_RELEASE_STATUSES = new Set(['active', 'confirmed valid', 'updated']);
@@ -1024,14 +1113,14 @@ function render() {
   const label = pageNames().find(([id]) => id === page)[1];
   const current = sectionOf(page);
   const count = pending().length;
-  const primaryLink = ([id, name, glyphEntry]) => `<a href="#${id}" ${id === page ? 'aria-current="page"' : ''} title="${name}">${icon(glyphEntry)}<span class="nav-text">${name}</span></a>`;
+  const primaryLink = ([id, name]) => `<a href="#${id}" ${id === page ? 'aria-current="page"' : ''}><span class="nav-text">${name}</span></a>`;
   // A destination link opens its first page, or stays on the current page when already there.
-  const sectionLink = ([name, glyphEntry, entries]) => {
+  const sectionLink = ([name, entries]) => {
     const here = current?.[0] === name;
     const badge = name === 'Memory' && count ? ` <small class="nav-count">${count}<span class="visually-hidden"> open ${count === 1 ? 'review' : 'reviews'}</span></small>` : '';
-    return `<a href="#${here ? page : entries[0][0]}" ${here ? 'aria-current="true"' : ''} title="${name}">${icon(glyphEntry)}<span class="nav-text">${name}</span>${badge}</a>`;
+    return `<a href="#${here ? page : entries[0][0]}" ${here ? 'aria-current="true"' : ''}><span class="nav-text">${name}</span>${badge}</a>`;
   };
-  const subnav = current ? `<nav class="subnav" aria-label="${current[0]} pages"><ul>${current[2].map(([id, name]) => `<li><a href="#${id}" ${id === page ? 'aria-current="page"' : ''}>${name}${id === 'reviews' && count ? ` <small class="nav-count">${count}<span class="visually-hidden"> open</span></small>` : ''}</a></li>`).join('')}</ul></nav>` : '';
+  const subnav = current ? `<nav class="subnav" aria-label="${current[0]} pages"><ul>${current[1].map(([id, name]) => `<li><a href="#${id}" ${id === page ? 'aria-current="page"' : ''}>${name}${id === 'reviews' && count ? ` <small class="nav-count">${count}<span class="visually-hidden"> open</span></small>` : ''}</a></li>`).join('')}</ul></nav>` : '';
   document.title = `${label} · Neural Nexus`;
   const views = {
     overview, library: () => library(), ask: askView, decisions: () => library(true),
@@ -1040,27 +1129,19 @@ function render() {
     court: () => renderCourtView(state, location.hash),
     timeline: timelineView,
   };
-  const whenOpen = icon('panel-left-close').replace('class="icon"', 'class="icon when-open"');
-  const whenClosed = icon('panel-left-open').replace('class="icon"', 'class="icon when-closed"');
-  root.innerHTML = `<div class="layout ${sidebarCollapsed ? 'collapsed' : ''}">
-    <aside id="workspace-sidebar" class="sidebar ${mobileOpen ? 'mobile-open' : ''}">
-      <button class="button quiet icon-only drawer-close" data-action="menu" aria-label="Close menu">${icon('x')}</button>
-      <a href="#overview" class="brand"><span class="brand-mark">${icon('network')}</span><span class="brand-name">Neural Nexus<small>Living Organizational Memory</small></span></a>
-      <nav aria-label="Workspace navigation">${primaryLink(briefingLink)}${sections.map(sectionLink).join('')}${state.prism ? primaryLink(sharingLink) : ''}${state.court?.available ? primaryLink(courtLink) : ''}</nav>
-      <button class="button quiet sidebar-collapse" data-action="collapse" aria-controls="workspace-sidebar" aria-expanded="${!sidebarCollapsed}">${whenOpen}${whenClosed}<span class="nav-text">${sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span></button>
-    </aside>
-    ${mobileOpen ? '<button class="mobile-backdrop" data-action="menu" tabindex="-1" aria-label="Close menu"></button>' : ''}
-    <div class="content">
-      <header class="topbar">
-        <button class="button mobile-menu" data-action="menu" aria-controls="workspace-sidebar" aria-expanded="${mobileOpen}">${icon('menu')}<span class="label-text">Menu</span></button>
-        <div class="context"><span>${workspaceLabel()}</span>${state.department ? dept(state.department) : ''}</div>
-        ${canWrite() ? `<button class="button topbar-add" data-action="${page === 'decisions' ? 'ingest-decision' : 'ingest'}">${icon('plus')}<span class="label-text">Add source</span></button>` : ''}
+  root.innerHTML = `<div class="layout">
+    <header class="topbar">
+      <a href="#overview" class="brand"><span class="brand-mark">${icon('network')}</span><span class="brand-name">Neural Nexus</span></a>
+      <nav class="primary-nav" aria-label="Workspace navigation">${primaryLink(briefingLink)}${sections.map(sectionLink).join('')}${state.prism ? primaryLink(sharingLink) : ''}${state.court?.available ? primaryLink(courtLink) : ''}</nav>
+      <div class="workspace-tools">
         <div class="identity"><strong>${esc(state.identityTitle ?? state.actor)}</strong><span>${esc(ROLE_LABELS[state.role] ?? state.role)}</span></div>
+        ${canWrite() ? `<button class="button topbar-add" data-action="${page === 'decisions' ? 'ingest-decision' : 'ingest'}">${icon('plus')}<span class="label-text">Add source</span></button>` : ''}
         ${state.demo ? '' : `<button class="button quiet signout" data-action="logout">${icon('log-out')}<span class="label-text">Sign out${state.session ? '<span class="signout-extra"> · switch identity</span>' : ''}</span></button>`}
-      </header>
-      <main id="main" tabindex="-1" ${mobileOpen ? 'inert' : ''}>${subnav}${views[page]()}</main>
-      <footer><span>Neural Nexus</span><span>TRIVORA · Project Echo</span></footer>
-    </div>
+      </div>
+    </header>
+    <div class="context"><span>${workspaceLabel()}</span>${state.department ? dept(state.department) : ''}</div>
+    <main id="main" tabindex="-1">${subnav}${views[page]()}</main>
+    <footer><span>Neural Nexus</span><span>TRIVORA · Project Echo</span></footer>
   </div>`;
   revealCurrentTab();
   if (page === 'prism') void loadPrism();
@@ -1119,13 +1200,16 @@ async function loadPrism(identity = session, refresh = false) {
   }
 }
 
+const briefingReleases = () => JSON.stringify([prismView?.outgoing ?? [], prismView?.incoming ?? []]);
+
 async function refreshVisibleReleases() {
   if (!state?.prism || document.hidden) return;
   if (selectedPage() === 'prism') void loadPrism(session, true);
   else if (selectedPage() === 'overview') {
-    const before = JSON.stringify(prismView?.outgoing ?? []);
+    // The Briefing shows both directions, so a revoked incoming release must leave it too.
+    const before = briefingReleases();
     void syncPrismView(session).then(() => {
-      if (selectedPage() === 'overview' && JSON.stringify(prismView?.outgoing ?? []) !== before) render();
+      if (selectedPage() === 'overview' && briefingReleases() !== before) render();
     });
   }
   const current = response;
@@ -1305,14 +1389,7 @@ function hideReviewConfirmation(form) {
   if (error) error.textContent = '';
 }
 
-function toggleMenu() {
-  mobileOpen = !mobileOpen;
-  render();
-  (mobileOpen ? root.querySelector('.sidebar nav [aria-current]') : root.querySelector('.mobile-menu'))?.focus();
-}
-
 function navigate(page) {
-  mobileOpen = false;
   if (selectedPage() !== page || location.hash !== '#' + page) location.hash = page;
   else render();
 }
@@ -1401,16 +1478,19 @@ async function act(target, identity) {
         throw error;
       }
     }
-    case 'menu': return toggleMenu();
     case 'logout': return signOut();
     case 'signin': return signIn(id);
     case 'retry-signout': return endSession(unconfirmedSignOut);
-    case 'collapse': {
-      sidebarCollapsed = !sidebarCollapsed;
-      root.querySelector('.layout')?.classList.toggle('collapsed', sidebarCollapsed);
-      target.setAttribute('aria-expanded', String(!sidebarCollapsed));
-      const label = target.querySelector('.nav-text');
-      if (label) label.textContent = sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    case 'record': {
+      reading = { id, version: undefined, open: true };
+      showRecord();
+      root.querySelector('#record-detail')?.focus({ preventScroll: !matchMedia('(max-width: 899px)').matches });
+      return;
+    }
+    case 'record-back': {
+      reading.open = false;
+      showRecord();
+      root.querySelector('.record-open[aria-current="true"]')?.focus();
       return;
     }
     case 'ingest': return ingestDialog(id);
@@ -1518,19 +1598,12 @@ async function act(target, identity) {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && event.repeat && event.target.closest('dialog button, button[data-prism-action]')) event.preventDefault();
-  if (event.key === 'Escape' && mobileOpen) toggleMenu();
 });
 
 document.addEventListener('click', async (event) => {
   if (event.target.closest('.skip') && document.querySelector('#main')) {
     event.preventDefault();
     document.querySelector('#main').focus();
-    return;
-  }
-  // Choosing the page already shown only closes the drawer.
-  if (mobileOpen && event.target.closest('.sidebar nav a')?.getAttribute('href') === (location.hash || '#overview')) {
-    event.preventDefault();
-    toggleMenu();
     return;
   }
   const fold = event.target.closest('button[data-fold]');
@@ -1604,6 +1677,12 @@ document.addEventListener('click', async (event) => {
 });
 
 document.addEventListener('change', (event) => {
+  if (event.target.id === 'record-version') {
+    reading.version = event.target.value;
+    showRecord();
+    root.querySelector('#record-version')?.focus();
+    return;
+  }
   const select = event.target.closest('[data-form="review"] select');
   if (select) {
     const revision = select.closest('fieldset').querySelector('.revision');
@@ -1750,20 +1829,15 @@ addEventListener('focus', () => {
   if (state?.session) void api('state').catch(() => {});
   void refreshVisibleReleases();
 });
-// The drawer has no close control above the mobile breakpoint.
-matchMedia('(min-width: 768px)').addEventListener('change', (event) => {
-  if (!event.matches || !mobileOpen || !state) return;
-  mobileOpen = false;
-  render();
-});
 addEventListener('hashchange', () => {
-  mobileOpen = false;
+  // Each Memory page starts from its own list.
+  reading = { id: undefined, version: undefined, open: false };
   render();
   document.querySelector('#main')?.focus({ preventScroll: true });
   if (state?.prism && ['overview', 'ci', 'reviews'].includes(selectedPage())) {
-    const before = JSON.stringify(prismView?.outgoing ?? []);
+    const before = briefingReleases();
     void syncPrismView(session).then(() => {
-      if (['overview', 'ci', 'reviews'].includes(selectedPage()) && JSON.stringify(prismView?.outgoing ?? []) !== before) render();
+      if (['overview', 'ci', 'reviews'].includes(selectedPage()) && briefingReleases() !== before) render();
     });
   }
 });

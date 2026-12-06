@@ -91,6 +91,13 @@ test('the Briefing stream is built from the recorded change, discovery and event
   // Events: a missing record draws nothing.
   await expect(stream.locator('.sheet-row .sheet-title')).toHaveText(['Synthetic loose note']);
 
+  // The lead change sets its recorded dependencies beside it, and nothing unlinked.
+  const trace = page.locator('.overview-trace');
+  await expect(trace.getByRole('heading', { name: 'Change reaches 2 records' })).toBeVisible();
+  await expect(trace.locator('.trace-link')).toHaveText(['Synthetic retrofit decision', 'Synthetic retrofit schedule']);
+  await expect(trace.locator('li span')).toHaveText(['Decision · Direct link', 'Project · Through Synthetic retrofit decision']);
+  await expect(trace).not.toContainText('Synthetic loose note');
+
   // Every sheet opens its evidence or the change.
   const actions = await stream.locator('button.sheet').evaluateAll((items) => items.map((item) => item.dataset.action));
   expect(actions.length).toBe(6);
@@ -109,7 +116,7 @@ const demoEnv = (database) => ({
   PRISM_DEMO_SESSION_SECRET: randomBytes(32).toString('hex'), PRISM_DEMO_WORKSPACE: `prism-demo-${randomUUID()}`,
 });
 
-test('release tracks: the owner sees source, fields, approval and state; the recipient DOM holds nothing about the source; no overflow', async ({ page }) => {
+test('release tracks: the owner sees source, fields, approval and state; the recipient DOM holds nothing about the source; no overflow', async ({ page, playwright }) => {
   test.setTimeout(90_000);
   const database = process.env.TEST_PRISM_DATABASE_URL;
   test.skip(!database, 'Requires a local restricted PRISM database.');
@@ -187,8 +194,44 @@ test('release tracks: the owner sees source, fields, approval and state; the rec
         }
       }
     }
+
+    // A recipient's Briefing sets the live release beside the lead, and drops it once revoked.
+    await page.goto(`${base}/#overview`);
+    const lead = page.locator('.overview-lead .overview-release');
+    await expect(lead.getByRole('heading', { name: 'Approved delivery update' })).toBeVisible();
+    await expect(lead.locator('dd')).toHaveText(['BRACKET-12', '9', 'possible', 'planned']);
+    const other = await playwright.request.newContext({ baseURL: base });
+    const { session } = await (await other.post('/api/session', { data: { identity: 'reviewer' }, headers })).json();
+    expect((await other.post(`/api/prism/disclosures/${approved}/revoke`, { headers: { ...headers, 'X-Nexus-Session': session }, data: {} })).ok()).toBeTruthy();
+    await other.dispose();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('.overview-release')).toHaveCount(0);
+    await expect(page.locator('main .track')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('BRACKET-12');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await store.close();
   }
+});
+
+test('Memory reads a record beside the index: versions and recorded links, without losing the filter', async ({ page }) => {
+  const root = record('root', 'Synthetic supplier commitment', [], 'policy');
+  root.versions.push(version('root-v2', 2, 'Synthetic proposed wording.'));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openMocked(page, workspace([root, record('a', 'Synthetic retrofit decision', ['root'])]));
+  await page.goto('/#library');
+  const pane = page.getByRole('region', { name: 'Reading pane' });
+  await expect(pane.locator('.record-heading')).toHaveText('Synthetic supplier commitment');
+  await expect(pane.locator('.record-text')).toHaveText('Synthetic supplier commitment synthetic text.');
+  await pane.getByLabel('Version shown').selectOption('root-v2');
+  await expect(pane.locator('.record-text')).toHaveText('Synthetic proposed wording.');
+  await expect(pane.getByLabel('Version shown')).toBeFocused();
+  await page.getByLabel('Find a source').fill('synthetic');
+  await pane.getByText('Recorded relationships').click();
+  await pane.getByRole('button', { name: 'Show linked record Synthetic retrofit decision' }).click();
+  await expect(pane.locator('.record-heading')).toHaveText('Synthetic retrofit decision');
+  await expect(page.locator('.record-open[aria-current="true"]')).toHaveText('Synthetic retrofit decision');
+  await expect(page.getByLabel('Find a source')).toHaveValue('synthetic');
+  expect(await noInlineStyle(page)).toBe(0);
+  expect(await scrollWidth(page)).toBeLessThanOrEqual(1440);
 });

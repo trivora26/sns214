@@ -1,4 +1,4 @@
-/* Nexus Court · Editorial Tribunal & Judicial Dossier
+/* Nexus Court · case record
  * Strictly uses existing palette tokens in style.css, no gradients, no inline styles. */
 
 .court-ui {
@@ -143,10 +143,10 @@
   justify-items: start;
   align-content: start;
   min-height: var(--target);
-  padding: var(--s3) var(--s4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
+  padding: var(--s3) var(--s2);
+  background: transparent;
+  border: 0;
+  border-top: 2px solid var(--border);
   text-align: left;
   color: var(--text);
   transition: border-color .15s ease, background-color .15s ease;
@@ -154,7 +154,7 @@
 
 .court-metric:hover {
   background: var(--primary-soft);
-  border-color: var(--secondary);
+  border-top-color: var(--secondary);
 }
 
 .court-metric[aria-pressed="true"] {
@@ -179,7 +179,7 @@
 }
 
 .court-metric-value {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: 1.625rem;
   font-weight: 600;
   line-height: 1.1;
@@ -341,7 +341,7 @@
 }
 
 .court-case-link {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: 1.25rem;
   font-weight: 600;
   color: var(--primary);
@@ -629,7 +629,7 @@
 }
 
 .court-inspector-panel h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: 1.25rem;
 }
 
@@ -770,12 +770,12 @@
 }
 
 .court-judge-head h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: 1.125rem;
 }
 
 .court-score-figure {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: 1.5rem;
   font-weight: 700;
   color: var(--primary);
@@ -868,7 +868,7 @@
 }
 
 .court-verdict-decision {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: clamp(1.5rem, 1.2rem + 1vw, 2.25rem);
   font-weight: 600;
 }
@@ -1027,3 +1027,7 @@
     transition: none !important;
   }
 }
+
+/* The Court heading keeps its actions together beside the title. */
+.court-ui .page-heading > div:first-child { flex: 1 1 420px; flex-direction: column; align-items: flex-start; gap: var(--s3); }
+.court-ui .page-heading > .row-actions { margin-left: auto; }

@@ -75,7 +75,7 @@ test('phone role selection shows all three identities and their actions early, a
     const name = page.locator('.identity strong');
     await expect(name).toHaveText('Synthetic Procurement Reviewer');
     expect((await name.boundingBox()).height).toBeLessThanOrEqual(24);
-    for (const label of ['Menu', 'Add source', 'Sign out']) await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+    for (const label of ['Add source', 'Sign out']) await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
     expect(await smallTargets(page)).toEqual([]);
   } finally {
     await close();
@@ -173,7 +173,7 @@ for (const width of widths) {
     }
   });
 
-  test(`legacy pages, drawer and dialogs do not overflow at ${width} px`, async ({ page }) => {
+  test(`legacy pages, navigation bar and dialogs do not overflow at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 664 });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible();
@@ -200,7 +200,7 @@ for (const width of widths) {
   });
 }
 
-test('phone drawer fits every destination, Library results are on the first screen and filters wait behind "Filters"', async ({ page }) => {
+test('phone navigation bar fits every destination, Library results are on the first screen and filters wait behind "Filters"', async ({ page }) => {
   await page.setViewportSize(phone);
   await page.goto('/#library');
   await expect(page.getByRole('heading', { name: 'Knowledge Library' })).toBeVisible();
@@ -220,15 +220,26 @@ test('phone drawer fits every destination, Library results are on the first scre
   await expect(page.getByLabel('Filter by kind')).toBeHidden();
   await expect(filters).toContainText('1 active');
 
-  const menu = page.getByRole('button', { name: 'Menu', exact: true });
-  await menu.click();
   const navigation = page.getByRole('navigation', { name: 'Workspace navigation' });
-  // Memory PR now sits under the Memory destination, whose open count stays visible here.
+  // Memory PR sits under the Memory destination, whose open count stays visible here.
   await expect(navigation.getByRole('link', { name: /^Memory( \d+ open reviews?)?$/ })).toBeInViewport({ ratio: 1 });
-  await expect(navigation.getByRole('link', { name: 'Discover', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(navigation.getByRole('link', { name: 'Explore', exact: true })).toBeInViewport({ ratio: 1 });
   const heights = await navigation.getByRole('link').evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height));
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
-  await page.keyboard.press('Escape');
+  expect(await navigation.evaluate((element) => Math.round(element.getBoundingClientRect().bottom))).toBe(phone.height);
+
+  // A record opens in the reading pane in place of the list, and Back returns to it.
+  const title = (await firstRecord.getByRole('heading').textContent()).trim();
+  await firstRecord.getByRole('button', { name: title, exact: true }).click();
+  const pane = page.getByRole('region', { name: 'Reading pane' });
+  await expect(pane).toBeFocused();
+  await expect(pane.locator('.record-text')).toBeVisible();
+  await expect(firstRecord).toBeHidden();
+  expect(await smallTargets(page)).toEqual([]);
+  await pane.getByRole('button', { name: 'Back to records' }).click();
+  await expect(firstRecord.getByRole('button', { name: title, exact: true })).toBeFocused();
+  // The typed filters survive reading a record.
+  await expect(filters).toContainText('1 active');
 
   // Desktop shows every filter and no toggle.
   await page.setViewportSize({ width: 1440, height: 900 });

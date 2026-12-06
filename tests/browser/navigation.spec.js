@@ -5,8 +5,8 @@ import { createApp } from '../../src/server.js';
 import { createPrismStore } from '../../src/prism-store.js';
 import { openPage } from './navigation.js';
 
-// Primary navigation: Briefing, Memory, Discover and, where departmental sharing exists,
-// Sharing. Memory and Discover show their pages as tabs; every earlier hash still opens its page.
+// Primary navigation: Briefing, Memory, Explore and, where departmental sharing exists,
+// Sharing. Memory and Explore show their pages as tabs; every earlier hash still opens its page.
 
 const routes = [
   ['overview', 'Briefing', null],
@@ -14,15 +14,15 @@ const routes = [
   ['decisions', 'Decision DNA', 'Memory'],
   ['timeline', 'Knowledge Timeline', 'Memory'],
   ['reviews', 'Memory PR', 'Memory'],
-  ['ask', 'Ask Nexus', 'Discover'],
-  ['radar', 'ECHO Radar', 'Discover'],
-  ['ci', 'Knowledge CI', 'Discover'],
-  ['preflight', 'Decision Preflight', 'Discover'],
+  ['ask', 'Ask Nexus', 'Explore'],
+  ['radar', 'ECHO Radar', 'Explore'],
+  ['ci', 'Knowledge CI', 'Explore'],
+  ['preflight', 'Decision Preflight', 'Explore'],
 ];
 const countSuffix = '( \\d+ open reviews?)?';
 const primary = (page) => page.getByRole('navigation', { name: 'Workspace navigation' });
-// Located by its visible label so its state can be read while the phone drawer is closed.
-const destination = (page, name) => page.locator('.sidebar nav a').filter({ has: page.locator('.nav-text', { hasText: new RegExp(`^${name}$`) }) });
+// Located by its visible label, which excludes the review count.
+const destination = (page, name) => page.locator('.primary-nav a').filter({ has: page.locator('.nav-text', { hasText: new RegExp(`^${name}$`) }) });
 const scrollWidth = (page) => page.evaluate(() => document.documentElement.scrollWidth);
 
 async function expectPage(page, hash, name, section) {
@@ -34,7 +34,7 @@ async function expectPage(page, hash, name, section) {
     return;
   }
   await expect(destination(page, section)).toHaveAttribute('aria-current', 'true');
-  await expect(page.locator('.sidebar nav [aria-current]')).toHaveCount(1);
+  await expect(page.locator('.primary-nav [aria-current]')).toHaveCount(1);
   const tabs = page.getByRole('navigation', { name: `${section} pages` });
   await expect(tabs.locator('[aria-current="page"]')).toHaveCount(1);
   await expect(tabs.locator('[aria-current="page"]')).toHaveAttribute('href', `#${hash}`);
@@ -46,32 +46,32 @@ test('legacy mode shows three destinations and every earlier hash still renders 
   for (const [hash, name, section] of routes) {
     await page.goto(`/#${hash}`);
     await expectPage(page, hash, name, section);
-    await expect(primary(page).getByRole('link')).toHaveText(['Briefing', new RegExp(`^Memory${countSuffix}$`), 'Discover'], { useInnerText: true });
+    await expect(primary(page).getByRole('link')).toHaveText(['Briefing', new RegExp(`^Memory${countSuffix}$`), 'Explore'], { useInnerText: true });
   }
   // Without departmental sharing, the sharing hash falls back to the Briefing.
   await page.goto('/#prism');
   await expectPage(page, 'overview', 'Briefing', null);
   await expect(primary(page).getByRole('link', { name: 'Sharing' })).toHaveCount(0);
   // A destination opens its first page; within it, the destination link keeps the page.
-  await destination(page, 'Discover').click();
-  await expectPage(page, 'ask', 'Ask Nexus', 'Discover');
-  await page.getByRole('navigation', { name: 'Discover pages' }).getByRole('link', { name: 'Knowledge CI' }).click();
-  await expectPage(page, 'ci', 'Knowledge CI', 'Discover');
-  await expect(destination(page, 'Discover')).toHaveAttribute('href', '#ci');
+  await destination(page, 'Explore').click();
+  await expectPage(page, 'ask', 'Ask Nexus', 'Explore');
+  await page.getByRole('navigation', { name: 'Explore pages' }).getByRole('link', { name: 'Knowledge CI' }).click();
+  await expectPage(page, 'ci', 'Knowledge CI', 'Explore');
+  await expect(destination(page, 'Explore')).toHaveAttribute('href', '#ci');
   await expect(destination(page, 'Memory')).toHaveAttribute('href', '#library');
 });
 
 test('tabs work by keyboard and focus moves to the page after each choice', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/#ask');
-  await expectPage(page, 'ask', 'Ask Nexus', 'Discover');
-  const tabs = page.getByRole('navigation', { name: 'Discover pages' });
+  await expectPage(page, 'ask', 'Ask Nexus', 'Explore');
+  const tabs = page.getByRole('navigation', { name: 'Explore pages' });
   await tabs.getByRole('link', { name: 'Ask Nexus' }).focus();
   await page.keyboard.press('Tab');
   await expect(tabs.getByRole('link', { name: 'ECHO Radar' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#radar$/);
-  await expectPage(page, 'radar', 'ECHO Radar', 'Discover');
+  await expectPage(page, 'radar', 'ECHO Radar', 'Explore');
   await expect(page.getByRole('main')).toBeFocused();
   // The tabs are the first stop inside the page, so the next one is a single Tab away.
   await page.keyboard.press('Tab');
@@ -79,7 +79,7 @@ test('tabs work by keyboard and focus moves to the page after each choice', asyn
   for (let step = 0; step < 3; step += 1) await page.keyboard.press('Tab');
   await expect(tabs.getByRole('link', { name: 'Decision Preflight' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expectPage(page, 'preflight', 'Decision Preflight', 'Discover');
+  await expectPage(page, 'preflight', 'Decision Preflight', 'Explore');
   // The primary destination works by keyboard too.
   await destination(page, 'Memory').focus();
   await page.keyboard.press('Enter');
@@ -107,9 +107,8 @@ test('the open Memory PR count shows on the Memory destination and on its tab', 
   await expectPage(page, 'library', 'Knowledge Library', 'Memory');
   await expect(primary(page).getByRole('link', { name: 'Memory 1 open review', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Memory pages' }).getByRole('link', { name: 'Memory PR 1 open', exact: true })).toBeVisible();
-  // At phone width the count stays on the drawer's Memory destination.
+  // At phone width the count stays on the bottom bar's Memory destination.
   await page.setViewportSize({ width: 390, height: 664 });
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await expect(primary(page).getByRole('link', { name: 'Memory 1 open review', exact: true }).locator('.nav-count')).toBeVisible();
 });
 
@@ -130,7 +129,8 @@ for (const width of [320, 390]) {
       const heights = await tabs.getByRole('link').evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height));
       expect(Math.min(...heights), hash).toBeGreaterThanOrEqual(44);
     }
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    // The destinations sit in a bar along the bottom, always one tap away.
+    await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
     await expect(primary(page).getByRole('link')).toHaveCount(3);
     for (const link of await primary(page).getByRole('link').all()) {
       await expect(link).toBeInViewport({ ratio: 1 });
@@ -139,7 +139,6 @@ for (const width of [320, 390]) {
     // The last page was Decision Preflight, so Memory opens its first page.
     await primary(page).getByRole('link', { name: /^Memory/ }).click();
     await expectPage(page, 'library', 'Knowledge Library', 'Memory');
-    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('main')).toBeFocused();
     expect(await scrollWidth(page)).toBeLessThanOrEqual(width);
   });
@@ -166,12 +165,9 @@ test('PRISM mode shows exactly four destinations for every identity and keeps ev
         // Each identity still lands on its sharing page.
         await expect(page.getByRole('heading', { level: 1, name: 'Privacy Control Center' })).toBeVisible();
         await expect(page).toHaveTitle('Privacy Control Center · Neural Nexus');
-        const menu = page.getByRole('button', { name: 'Menu', exact: true });
-        if (await menu.isVisible()) await menu.click();
-        await expect(primary(page).getByRole('link')).toHaveText(['Briefing', new RegExp(`^Memory${countSuffix}$`), 'Discover', 'Sharing'], { useInnerText: true });
+        await expect(primary(page).getByRole('link')).toHaveText(['Briefing', new RegExp(`^Memory${countSuffix}$`), 'Explore', 'Sharing'], { useInnerText: true });
         await expect(destination(page, 'Sharing')).toHaveAttribute('aria-current', 'page');
         await expect(destination(page, 'Sharing')).toHaveAttribute('href', '#prism');
-        if (await menu.isVisible()) await page.keyboard.press('Escape');
         for (const [hash, name, section] of routes) {
           await page.goto(`${base}/#${hash}`);
           await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
