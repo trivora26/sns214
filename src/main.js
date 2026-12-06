@@ -794,6 +794,14 @@ function askAnswer() {
   <h3>What is uncertain</h3><ul>${[...uncertain].map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`;
 }
 
+// Questions the synthetic demo records answer; a click runs the ordinary search.
+function sampleQuestions(scope) {
+  if (!state.prism) return ['What is the current production retry limit?'];
+  if (scope === 'released') return ['What is the BRACKET-12 delivery delay?'];
+  return ['What is the BRACKET-12 delivery delay?', 'What is the BRACKET-12 delivery lead time from purchase order?',
+    'What is the negotiated BRACKET-12 price per unit?', 'How many weeks after the purchase order is the receiving bay booked?'];
+}
+
 function askView() {
   const askScope = !canWrite() || (response && askedReleased) ? 'released' : 'vault';
   return `${heading('Ask Nexus', 'Search recorded sources. Results are quoted evidence you can open.')}
@@ -803,7 +811,9 @@ function askView() {
       ${state.prism ? `<div class="field"><label for="ask-scope">Search scope</label><select id="ask-scope" name="scope"><option value="vault" ${askScope === 'vault' ? 'selected' : ''}>My departmental vault</option><option value="released" ${askScope === 'released' ? 'selected' : ''}>Approved delivery packages</option></select></div><p class="hint">Approved packages cover delivery facts only. Historical versions apply to your vault.</p>` : ''}
       <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}${state.adaption ? `<label class="check"><input type="checkbox" name="adaption"> Explain with Adaption (${esc(state.adaption.model)})</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>${state.adaption ? '<p class="hint">Explain with Adaption sends your question and the matched passages to Adaption, an outside AI service. Use made-up text only.</p>' : ''}
       <p class="meta" role="status" data-busy="Searching evidence…"></p>
-    </form></section>
+    </form>
+    <div class="ask-samples" role="group" aria-label="Sample questions"><p class="meta">Or try a sample question</p>${sampleQuestions(askScope)
+      .map((sample) => `<button type="button" class="button" data-action="sample:${esc(sample)}">${esc(sample)}</button>`).join('')}</div></section>
     ${response
       ? `<section class="panel answer"><h2>${esc(question)}</h2>${askAnswer()}
         <div class="row-actions">${askedReleased ? '' : '<p class="hint">A short follow-up question may also use this one.</p>'}<button class="button quiet" data-action="new-question">Start over</button></div></section>`
@@ -1543,6 +1553,11 @@ async function act(target, identity) {
       }
       return reviewDialog(id);
     case 'close': return dialog.close();
+    case 'sample': {
+      const form = root.querySelector('[data-form="ask"]');
+      form.elements.query.value = id;
+      return form.requestSubmit();
+    }
     case 'new-question':
       response = undefined;
       question = '';

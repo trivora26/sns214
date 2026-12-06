@@ -74,6 +74,9 @@ test('seeded questions are answered with the right value, citation, position and
     await expectVaultAnswer('How many weeks after the purchase order is the receiving bay booked?',
       'Receiving runbook for BRACKET-12', 'Book the receiving bay five weeks after the purchase order and confirm the BRACKET-12 shipment slot with the supplier.');
     await expectAbstention('What is the current production retry limit?', 'vault', 'buyer');
+    // A sample question runs the same search with one click.
+    await page.getByRole('group', { name: 'Sample questions' }).getByRole('button', { name: 'What is the negotiated BRACKET-12 price per unit?' }).click();
+    await expect(page.locator('.answer')).toContainText('Negotiated BRACKET-12 price is 48 credits per unit.');
 
     await page.getByRole('button', { name: 'Sign out' }).click();
     await signIn('Production Planner');

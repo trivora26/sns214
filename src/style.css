@@ -912,3 +912,8 @@ details[open] > :not(summary) { animation: page-in var(--motion) var(--ease); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Sample questions under the Ask form */
+.ask-samples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ask-samples p { flex-basis: 100%; margin: 0; }
+.ask-samples .button { white-space: normal; text-align: left; font-weight: 500; }

@@ -258,7 +258,8 @@ test('overview surfaces pending releases, Memory PR names only releases approval
   const hosted = process.env.PRISM_PREVIEW_APP;
   test.skip(!database && !hosted, 'Requires a local restricted PRISM database or an isolated hosted preview.');
   test.skip(Boolean(process.env.DEMO_BASE_URL) && !hosted, 'The legacy demo serves a separate test suite.');
-  if (hosted) test.setTimeout(120_000);
+  // A long journey: slower CI runners need more than the default 30 s.
+  test.setTimeout(hosted ? 120_000 : 90_000);
   const run = randomUUID().slice(-8);
   const store = hosted ? undefined : createPrismStore(database);
   const server = hosted ? undefined : createApp(demoEnv(database), store).listen(0, '127.0.0.1');

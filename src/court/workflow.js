@@ -49,6 +49,11 @@ export function publicCase(row, entries = []) {
 
 const output = (entries, kind) => select(entries, kind).map(({ payload, simulated }) => ({ ...payload, simulated }));
 const starts = (entries) => payloads(entries, 'invocation').filter(({ phase }) => phase === 'start');
+// A call the provider turned away for rate did no work, so it does not use up the case's budget.
+function spent(entries) {
+  const refused = new Set(payloads(entries, 'invocation').filter(({ outcome }) => outcome === 'rate_limit').map(({ id }) => id));
+  return starts(entries).filter(({ id }) => !refused.has(id));
+}
 
 export function invocations(entries) {
   const results = new Map(payloads(entries, 'invocation').filter(({ phase }) => phase === 'result').map((item) => [item.id, item]));
@@ -261,7 +266,7 @@ export async function retryCase(client, row, actor) {
   if (row.status !== 'incomplete' || select(entries, 'verdict').length) throw new Problem(409, 'Only an incomplete case can be retried.');
   const attempt = retryCount(entries);
   if (attempt >= maxRetries) throw new Problem(409, `This case was already retried ${maxRetries} times. Register a new case.`);
-  if (starts(entries).length >= caseCallLimit) throw new Problem(409, 'This case used its model call budget. Register a new case.');
+  if (spent(entries).length >= caseCallLimit) throw new Problem(409, 'This case used its model call budget. Register a new case.');
   const stage = audits(entries, 'stage_incomplete').at(-1)?.stage ?? 'analysis';
   await append(client, row, 'audit', `retry:${attempt}`, { action: 'retry', actor: actor.id, stage });
   await setStatus(client, row, stage);
@@ -356,7 +361,7 @@ export async function advance(store, router, actor, id, requestKey, { verify, da
         return withLease(async (client, row) => {
           const entries = await records(client, row.id);
           const limit = task.kind === 'assessment' ? caseCallLimit : caseCallLimit - judgeCallReserve;
-          if (starts(entries).length >= limit) return undefined;
+          if (spent(entries).length >= limit) return undefined;
           if (!simulated && await dailyCalls(client) >= dailyLimit) return false;
           const invocation = randomUUID();
           await append(client, row, 'invocation', `${invocation}:start`, { id: invocation, phase: 'start', ...metadata }, { simulated });

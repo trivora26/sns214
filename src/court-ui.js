@@ -100,7 +100,7 @@ const GATES = {
 
 const PAUSES = {
   busy: 'Other model calls are running.', hourly_limit: 'The hourly model call limit is reached.', hosted_busy: 'The hosted model service is busy.',
-  hosted_limit: 'The hosted model limit is reached.', rate_limit: 'The model provider is rate limiting.', step_timeout: 'This step ran out of time.',
+  hosted_limit: 'The hosted model limit is reached.', rate_limit: 'The model provider is rate limiting. Run to verdict waits and continues by itself.', step_timeout: 'This step ran out of time.',
   daily_limit: 'Your department reached its daily model call limit.',
 };
 
@@ -605,7 +605,7 @@ function renderProgress(detail, c) {
         ${may.retry ? `<button type="button" class="button primary" data-court-action="retry:${esc(c.id)}">Retry failed roles</button>` : ''}
       </div>
     </div>
-    ${court.paused ? notice('warning', 'Paused', `${PAUSES[court.paused] ?? 'The step could not finish.'} Nothing is lost; advance again later.`) : ''}
+    ${court.paused ? notice('warning', 'Paused', `${PAUSES[court.paused] ?? 'The step could not finish.'} Nothing is lost.`) : ''}
     ${failed.length ? notice('danger', 'Failed model tasks', `${failed.join(', ')}. Missing opinions are never invented.`) : ''}
     ${court.stepLogs.length ? `<details class="inspector"><summary>${court.stepLogs.length} ${court.stepLogs.length === 1 ? 'step' : 'steps'} run in this session</summary>
       <ol class="court-step-log" aria-live="polite">${court.stepLogs.map((log, index) => `<li>
@@ -1399,8 +1399,8 @@ export async function handleCourtClick(buttonEl, { state, api, notify, identity,
       redrawCourt(state);
       try {
         let result;
-        // A full case needs fewer than 12 steps; the bound only stops a loop that makes no progress.
-        for (let step = 0; step < (action === 'run' ? 16 : 1); step += 1) {
+        // A full case needs about 12 steps, more when the provider makes it wait; the bound stops a stuck loop.
+        for (let step = 0; step < (action === 'run' ? 40 : 1); step += 1) {
           result = await api(`court/cases/${encodeURIComponent(caseId)}/advance`, { method: 'POST', body: {}, identity });
           identity.signal.throwIfAborted();
           court.stepLogs = [...court.stepLogs, result];
@@ -1408,7 +1408,13 @@ export async function handleCourtClick(buttonEl, { state, api, notify, identity,
           await fetchCaseDetail(api, identity, caseId);
           if (identity.signal.aborted || court.detailId !== caseId) return;
           redrawCourt(state);
-          if (result.done || result.paused || result.status === 'enforcement') break;
+          if (result.done || result.status === 'enforcement') break;
+          if (result.paused) {
+            if (action !== 'run' || result.paused !== 'rate_limit') break;
+            await new Promise((resolve) => setTimeout(resolve, 20_000));
+            identity.signal.throwIfAborted();
+            if (court.detailId !== caseId) return;
+          }
         }
         notify(`Advanced to ${result.status}.`);
         court.advancing = false;

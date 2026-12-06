@@ -7,7 +7,7 @@ import { looksLikeInstruction, securityReviewState } from '../src/court/guard.js
 import { aggregate, inspect } from '../src/court/verdict.js';
 const heard = { securityReviewed: true, positions: 10 };
 import { createCourtRouter } from '../src/court/router.js';
-import { simulate } from '../src/court/providers.js';
+import { invokeProvider, registry, simulate } from '../src/court/providers.js';
 
 const brief = { objective: 'Prove feasibility', expectedOutcome: 'Record the test results' };
 const panel = (score = 80) => judges.map((actor) => ({
@@ -238,4 +238,15 @@ test('a security review must name distinct surfaces of this proposal', () => {
   assert.equal(securityReviewState(submission(specific.slice(0, 1)), subject), 'insufficient');
   assert.equal(securityReviewState(submission([{ surface: 'A', finding: 'No security issues were found anywhere in general.' },
     { surface: 'B', finding: 'Standard best practices appear to be followed overall.' }]), subject), 'insufficient');
+});
+
+test('Groq is used only when configured, with its own key, and reports rate limits', async () => {
+  const entries = registry({ env: {}, groq: { key: 'k' }, adaption: { model: 'm' } });
+  assert.deepEqual([...new Set(entries.map(({ provider }) => provider))], ['groq']);
+  let sent;
+  const result = await invokeProvider(entries[0], { groq: { key: 'k' }, instructions: 'i', input: 'x',
+    request: async (url, options) => { sent = { url, options }; return new Response('{}', { status: 429, headers: { 'retry-after': '7' } }); } });
+  assert.match(sent.url, /^https:\/\/api\.groq\.com\//);
+  assert.equal(sent.options.headers.Authorization, 'Bearer k');
+  assert.deepEqual([result.outcome, result.rate.retryMs], ['rate_limit', 7000]);
 });
