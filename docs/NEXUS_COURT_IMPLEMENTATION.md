@@ -63,7 +63,7 @@ Requested model `claude-opus-5-5` (native subagent, read-only, `opus`); the mode
 - One model's critical flag vetoes, without corroboration.
 - Rewording a refused proposal creates an unlinked case. An exhausted case stays incomplete and blocks the same wording.
 - The demo has one reviewer persona, and synthetic identities do not prove different people.
-- No retention or deletion policy. Budgets count calls, not money. Hosted models share one provider. Free-tier limits allow only a handful of cases a day. Real models reject cautiously worded data proposals often.
+- No retention or deletion policy. Budgets count calls, not money. Hosted models share one provider. Groq reported 1,000 requests a day and 8,000 tokens a minute per model; any daily token limit was not checked. Real models reject cautiously worded data proposals often.
 
 ## Screenshots
 
