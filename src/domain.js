@@ -40,7 +40,8 @@ function field(value, max, label, required = true) {
 }
 
 function version(text, source, actor, origin) {
-  return { id: randomUUID(), number: source.versions.length + 1, text, hash: hash(text), at: now(), by: actor.id, origin };
+  return { id: randomUUID(), number: source.versions.length + 1, text, hash: hash(text), at: now(), by: actor.id, origin,
+    ...(source.generated && { generated: source.generated }) };
 }
 
 const collapse = (text) => text.replace(/\s+/g, ' ').trim();
@@ -274,6 +275,8 @@ export function ingest(state, actor, input) {
   if (input.sourceId) {
     const source = getSource(state, input.sourceId);
     requireValue(source, 404, 'Source does not exist.');
+    // A recorded ruling keeps its provenance by never gaining a human-written version.
+    requireValue(!source.generated, 409, 'Court records cannot be edited. Reopen the case instead.');
     requireValue(source.versions.length < 20, 409, 'This source reached its version limit.');
     const before = activeVersion(source);
     if (before?.hash === hash(content)) return { source, duplicate: true };
@@ -341,6 +344,7 @@ export function review(state, actor, id, input) {
       const source = getSource(state, hit.sourceId);
       const action = input.actions?.[source.id];
       requireValue(action && dispositions.includes(action.status), 400, `Choose a disposition for ${source.title}.`);
+      requireValue(!source.generated || action.status !== 'updated', 400, `${source.title} is a Court record and cannot be rewritten. Choose another disposition.`);
       const text = action.status === 'updated' ? field(action.text, 48_000, `revised guidance for ${source.title}`) : null;
       requireValue(!text || source.versions.length < 20, 409, `${source.title} reached its version limit.`);
       requireValue(!text || text !== activeVersion(source).text, 400, `Enter revised guidance for ${source.title}.`);
@@ -442,11 +446,15 @@ export function findEvidence(state, query, { followup = '', history = false, bas
     const lifecycle = versionStatus(state, source, entry);
     return [{ sourceId: source.id, title: source.title, kind: source.kind, number: entry.number, versionId: entry.id,
       current: lifecycle === 'current', versionStatus: lifecycle,
-      underReview, score, start: passage.start, end, quote: entry.text.slice(passage.start, end) }];
+      underReview, score, start: passage.start, end, quote: entry.text.slice(passage.start, end),
+      ...(source.generated && { generated: source.generated, court: source.court }) }];
   }).sort((a, b) => b.score - a.score);
   // An extended passage and the sentence inside it are one piece of evidence.
   const distinct = ranked.filter((item) => !covered.has(`${item.versionId}:${item.start}`));
-  return distinct.slice(0, limit).map((entry, index) => ({ ...entry, id: index + 1 }));
+  // Court records sit alongside recorded knowledge and never take more than two places from it.
+  let rulings = 0;
+  const chosen = distinct.filter((item) => !item.generated || (rulings += 1) <= 2).slice(0, limit);
+  return chosen.map((entry, index) => ({ ...entry, id: index + 1 }));
 }
 
 export const demoReviewer = { id: 'Demo reviewer', role: 'reviewer' };

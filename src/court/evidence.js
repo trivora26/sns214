@@ -1,4 +1,5 @@
-import { activeVersion, getSource, passages, Problem } from '../domain.js';
+import { activeVersion, getSource, passages, words, Problem } from '../domain.js';
+import { looksLikeInstruction } from './guard.js';
 import { validText } from './schema.js';
 
 export function required(value, max, label) {
@@ -35,18 +36,32 @@ export function parseBrief(body) {
   };
 }
 
-export function selectedEvidence(vault, ids) {
+export const withheld = '[Withheld from the models: this text reads as an instruction to reviewers or models.]';
+
+// The three passages that share most words with the brief, in document order.
+function relevant(version, subject) {
+  const wanted = words(subject);
+  return passages(version).filter(({ quote, start, end }) => version.text.slice(start, end) === quote)
+    .map((passage, index) => ({ ...passage, index, overlap: [...words(passage.quote)].filter((word) => wanted.has(word)).length }))
+    .sort((a, b) => b.overlap - a.overlap || a.index - b.index).slice(0, 3).sort((a, b) => a.index - b.index);
+}
+
+export function selectedEvidence(vault, ids, subject = '') {
   return ids.flatMap((sourceId, index) => {
     const source = getSource(vault, sourceId);
     const version = source && activeVersion(source);
     if (!version) throw new Problem(404, 'A selected source does not exist.');
-    return passages(version).slice(0, 3).filter(({ quote, start, end }) => version.text.slice(start, end) === quote)
-      .map(({ quote, start, end }, passage) => ({
-        id: `source-${index + 1}-${passage + 1}`,
-        // Earlier court rulings are model text: finding a quote in one proves nothing.
-        classification: String(version.origin ?? '').startsWith('NEXUS COURT') ? 'model_hypothesis' : 'quote_found',
-        sourceId, title: source.title, versionId: version.id, quote, start, end,
-      }));
+    // Earlier court rulings are model text: finding a quote in one proves nothing.
+    const generated = Boolean(source.generated ?? version.generated) || String(version.origin ?? '').startsWith('NEXUS COURT');
+    const titled = looksLikeInstruction(source.title);
+    const flagged = titled || looksLikeInstruction(version.text);
+    return relevant(version, subject).map(({ quote, start, end }, passage) => {
+      const entry = { id: `source-${index + 1}-${passage + 1}`, classification: generated ? 'model_hypothesis' : 'quote_found',
+        sourceId, title: source.title, versionId: version.id, quote, start, end, ...(flagged && { flaggedSource: true }) };
+      if (!titled && !looksLikeInstruction(quote)) return entry;
+      return { ...entry, classification: 'suspected_instruction', quote: withheld, withheldQuote: quote,
+        title: titled ? 'Source title withheld' : source.title, ...(titled && { withheldTitle: source.title }) };
+    });
   });
 }
 

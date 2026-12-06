@@ -122,6 +122,7 @@ export function createCourtRouter({ env, adaption, allowOllama, request = fetch,
       const metadata = { provider: model.provider, model: model.id, task: task.kind, actor: task.actor,
         round: task.round ?? 0, start: new Date(now).toISOString(), retries, fallback };
       reserved = await runtime.reserve(metadata, simulated);
+      if (reserved === false) return 'daily_limit';
       if (!reserved) return 'case_limit';
       const input = dataInput(context);
       const instructions = instruction(task, schema, correction);
@@ -159,7 +160,11 @@ export function createCourtRouter({ env, adaption, allowOllama, request = fetch,
       const first = !attempted.size;
       const candidates = choices(task.actor, judgeModels?.excluded() ?? new Set(),
         first ? judgeModels?.preferred : firstProvider, first).filter((entry) => !attempted.has(modelKey(entry)));
-      if (!candidates.length) break;
+      if (!candidates.length) {
+        // A closed rate window is a reason to wait, never a missing opinion.
+        if (!attempted.size && models.some((model) => rateRemaining(model, windows, Date.now()) <= 0)) return 'rate_limit';
+        break;
+      }
       let packet = context;
       let model = candidates.find((entry) => fullSize <= entry.contextLimit);
       if (!model) {
@@ -179,8 +184,10 @@ export function createCourtRouter({ env, adaption, allowOllama, request = fetch,
           retriesRemaining -= 1;
           await delay(80 * 2 ** (retryLimit - retriesRemaining - 1));
         }
+        // The first call always runs; later ones only inside the step's time allowance.
+        if ((attempted.size > 1 || retries > 0) && Date.now() > (runtime.deadline ?? Infinity)) return 'step_timeout';
         const outcome = await attempt(model, task, packet, schema, runtime, { retries, fallback: !first, correction });
-        if (['success', 'busy', 'hourly_limit', 'case_limit'].includes(outcome)) return outcome;
+        if (['success', 'busy', 'hourly_limit', 'case_limit', 'daily_limit'].includes(outcome)) return outcome;
         lastOutcome = outcome;
         if (outcome === 'invalid_output' && !correctionUsed && retries < retryLimit) {
           correctionUsed = true;

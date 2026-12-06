@@ -111,6 +111,14 @@ export function simulate(task, context) {
   const refs = (context.evidence ?? []).filter(({ classification }) => classification === 'quote_found').map(({ id }) => id);
   if (task.kind === 'submission') return {
     actor: task.actor, position: refs.length ? 'support' : 'uncertain',
+    ...(task.actor === 'security_officer' && { securityReview: {
+      disposition: 'no_critical_risk_found',
+      threats: [
+        { surface: 'Access path', finding: `Simulated check of who can reach: ${context.brief?.objective ?? 'the objective'}`.slice(0, 400), evidenceRefs: [] },
+        { surface: 'Stored output', finding: `Simulated check of what is kept: ${context.brief?.expectedOutcome ?? 'the outcome'}`.slice(0, 400), evidenceRefs: [] },
+      ],
+      notAssessed: ['A simulation assesses nothing.'],
+    } }),
     arguments: [{ text: 'The supplied record is sufficient for a simulated discussion.', evidenceRefs: refs.slice(0, 1) }],
     assumptions: ['This is a test opinion.'], risks: [], counterarguments: ['Feasibility remains to be checked.'],
     recommendation: 'Review the supplied record.', confidence: 60,

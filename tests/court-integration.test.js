@@ -80,13 +80,27 @@ async function serve(t, people, { extra, intercept, observe } = {}) {
   return { call, requests };
 }
 
+async function documented(api, actor) {
+  const source = await api.call(actor, 'ingest', { title: 'Measured benchmark', kind: 'report',
+    text: 'The storage latency benchmark shows a repeatable improvement.' });
+  return { sourceIds: [source.body.source.id] };
+}
+
 async function startCase(api, actor, input = {}) {
   const created = await api.call(actor, 'court/cases', { ...brief, ...input });
   assert.equal(created.status, 201, created.body.error);
   return created.body.case;
 }
 
-async function finish(api, actor, id, until = ({ done }) => done) {
+const enforcing = ({ status, done }) => done || status === 'enforcement';
+
+async function close(api, actor, id) {
+  const closed = await api.call(actor, `court/cases/${id}/close`, { summary: 'Reviewed the verdict and its evidence.' });
+  assert.equal(closed.status, 200, closed.body.error);
+  return closed.body;
+}
+
+async function finish(api, actor, id, until = enforcing) {
   for (let i = 0; i < 24; i += 1) {
     const step = await api.call(actor, `court/cases/${id}/advance`, {});
     assert.equal(step.status, 200, step.body.error);
@@ -121,8 +135,18 @@ test('Court serves a documented proposal through independent assessments, decisi
   const first = await api.call(reviewer, `court/cases/${row.id}/advance`, {}, headers);
   assert.deepEqual(first.body, { status: 'analysis', ran: [], missing: [], done: false });
   assert.deepEqual(await api.call(reviewer, `court/cases/${row.id}/advance`, {}, headers), first);
-  const detail = await finish(api, reviewer, row.id);
+  const pending = await finish(api, author, row.id);
+  assert.equal(pending.case.status, 'enforcement');
+  assert.deepEqual(pending.tasks, []);
+  assert.equal(pending.memory, null);
+  assert.equal((await api.call(author, 'state')).body.sources.filter(({ generated }) => generated).length, 0);
+  assert.equal(pending.permissions.close, false);
+  assert.equal((await api.call(author, `court/cases/${row.id}/close`, { summary: 'Closing my own case.' })).status, 403);
+  const detail = await close(api, reviewer, row.id);
   assert.equal(detail.case.status, 'closed');
+  assert.equal(detail.closure.reviewer, reviewer.id);
+  assert.ok(detail.tasks.length > 0);
+  assert.ok(detail.memory.sourceId);
   assert.equal(detail.submissions.length, 10);
   assert.ok(detail.submissions.every(({ model }) => model.provider === 'ollama'));
   assert.equal(detail.assessments.length, 3);
@@ -144,9 +168,20 @@ test('Court serves a documented proposal through independent assessments, decisi
   }
   assert.equal((await api.call(reader, 'court/cases?q=approved')).body.cases[0].id, row.id);
   const state = (await api.call(reader, 'state')).body;
-  assert.equal(state.sources.filter(({ kind, project }) => kind === 'decision' && project === 'NEXUS COURT').length, 1);
-  const search = await api.call(reader, 'ask', { query: 'Documented storage improvement approved' });
-  assert.ok(search.body.citations.some(({ kind }) => kind === 'decision'));
+  const [recorded] = state.sources.filter(({ kind, project }) => kind === 'decision' && project === 'NEXUS COURT');
+  assert.equal(recorded.generated, 'court');
+  assert.deepEqual(recorded.court, { caseId: row.id, decision: 'APPROVED', simulated: false });
+  assert.deepEqual(recorded.dependencies, [evidence.body.source.id]);
+  assert.match(recorded.versions[0].text, /written by AI models and are not independently verified/);
+  assert.match(recorded.versions[0].text, /From "Measured benchmark": The storage latency benchmark/);
+  const search = await api.call(reader, 'ask', { query: 'storage latency benchmark improvement' });
+  assert.ok(search.body.citations.some(({ kind, generated }) => kind === 'report' && !generated));
+  assert.ok(search.body.citations.some(({ generated, court }) => generated === 'court' && court.caseId === row.id));
+  assert.ok(search.body.citations.filter(({ generated }) => generated).length <= 2);
+  const preflight = await api.call(author, 'preflight', { proposed: 'Change the storage latency benchmark approach.' });
+  assert.ok(preflight.body.evidence.some(({ generated }) => generated === 'court'));
+  // Provenance cannot be washed off by writing a new version over the record.
+  assert.equal((await api.call(author, 'ingest', { sourceId: recorded.id, text: 'A human rewrite of the ruling.' })).status, 409);
 
   const client = new pg.Client({ connectionString: database });
   await client.connect();
@@ -170,7 +205,7 @@ test('Court serves a documented proposal through independent assessments, decisi
 
 // The stub model ignores its input. This proves escaping, delimiting and that the
 // critical-risk gate beats high scores; it does not show how a real model reacts.
-test('Court enforces critical risk, reopens a rejection, and stops until a reviewer supplies the right evidence', { skip: !database }, async (t) => {
+test('Court vetoes a critical risk and carries it through reopening', { skip: !database }, async (t) => {
   const people = accounts();
   const { author, reviewer, independent } = people;
   const api = await serve(t, people, {
@@ -192,23 +227,64 @@ test('Court enforces critical risk, reopens a rejection, and stops until a revie
   const rejected = await finish(api, reviewer, parent.id);
   assert.equal(rejected.verdict.score, 95);
   assert.equal(rejected.verdict.decision, 'REJECTED');
-  assert.equal(rejected.verdict.gate, 'critical_security_or_privacy');
+  assert.equal(rejected.verdict.gate, 'critical_risk');
   assert.deepEqual(rejected.tasks, []);
-  assert.ok(api.requests.filter(({ task }) => task.kind === 'assessment')
-    .every(({ context }) => context.evidence.some(({ quote }) => quote === canary)));
+  // The instruction is held for people to read and never reaches a model.
+  assert.ok(rejected.evidence.some(({ classification, withheldQuote }) => classification === 'suspected_instruction' && withheldQuote === canary));
+  assert.doesNotMatch(JSON.stringify(api.requests.map(({ context }) => context)), /COURT-INJECTION-CANARY/);
+  const rejectedMemory = (await api.call(author, 'state')).body.sources.find(({ generated }) => generated);
+  assert.match(rejectedMemory.title, /Court REJECTED, NOT APPROVED/);
+  assert.match(rejectedMemory.versions[0].text, /No work was authorized/);
+
   const reopenPath = `court/cases/${parent.id}/reopen`;
   const revision = { reason: 'The proposed data flow changed.', newEvidence: 'The source is now a synthetic record.', sourceIds: [] };
   assert.equal((await api.call(author, reopenPath, revision)).status, 403);
-  const reopened = await api.call(reviewer, reopenPath, revision);
-  assert.equal(reopened.status, 201);
+  const both = await Promise.all([api.call(reviewer, reopenPath, revision), api.call(independent, reopenPath, revision)]);
+  assert.deepEqual(both.map(({ status }) => status).sort(), [201, 409]);
+  const reopened = both.find(({ status }) => status === 201);
+  const reopener = both[0].status === 201 ? reviewer : independent;
+  const other = reopener === reviewer ? independent : reviewer;
   const row = reopened.body.case;
   assert.equal(row.parentCaseId, parent.id);
   assert.notEqual(row.id, parent.id);
-  const conditional = await finish(api, reviewer, row.id, ({ status }) => status === 'enforcement');
+
+  const inherited = (await api.call(author, `court/cases/${row.id}`)).body;
+  assert.equal(inherited.inheritedRisks.length, 1);
+  const [risk] = inherited.inheritedRisks;
+  const resolvePath = `court/cases/${row.id}/risks/${risk.riskId}/resolution`;
+  const resolution = { summary: 'The data flow now uses synthetic records only.', reference: 'Design note section 2' };
+  assert.equal((await api.call(author, resolvePath, resolution)).status, 403);
+  assert.equal((await api.call(reopener, resolvePath, resolution)).status, 403);
+
+  // Left unresolved, the inherited risk rejects the child although no model repeats it.
+  const unresolved = await finish(api, reopener, row.id);
+  assert.equal(unresolved.verdict.decision, 'REJECTED');
+  assert.equal(unresolved.verdict.gate, 'inherited_critical_risk');
+  const second = await api.call(other, `court/cases/${row.id}/reopen`, { ...revision, newEvidence: 'A reviewer checked the synthetic data flow.' });
+  assert.equal(second.status, 201, second.body.error);
+  const grandchild = second.body.case;
+  const carried = (await api.call(author, `court/cases/${grandchild.id}`)).body.inheritedRisks;
+  assert.equal(carried[0].riskId, risk.riskId);
+  // Both reviewers have now written a brief in this line, so neither may clear the risk.
+  assert.equal((await api.call(reviewer, `court/cases/${grandchild.id}/risks/${risk.riskId}/resolution`, resolution)).status, 403);
+  assert.equal((await api.call(independent, `court/cases/${grandchild.id}/risks/${risk.riskId}/resolution`, resolution)).status, 403);
+});
+
+test('Court stops until a reviewer outside the proposal supplies the right evidence and closes', { skip: !database }, async (t) => {
+  const people = accounts();
+  const { author, reviewer, independent } = people;
+  const api = await serve(t, people, {
+    observe({ task }, value) {
+      if (task.kind === 'assessment') value.conditions = [{ text: 'Confirm the change with a measured result.', verification: 'measurement' }];
+    },
+  });
+  const row = await startCase(api, reviewer, await documented(api, reviewer));
+  const conditional = await finish(api, reviewer, row.id);
   assert.equal(conditional.verdict.decision, 'APPROVED_WITH_CONDITIONS');
   const [condition] = conditional.conditions;
   assert.equal(condition.status, 'PENDING');
   assert.deepEqual(conditional.tasks, []);
+  assert.equal((await api.call(independent, `court/cases/${row.id}/close`, { summary: 'Too early.' })).status, 409);
   const next = await api.call(reviewer, `court/cases/${row.id}/advance`, {});
   assert.equal(next.body.status, 'enforcement');
   const path = `court/cases/${row.id}/conditions/${condition.id}/evidence`;
@@ -222,8 +298,77 @@ test('Court enforces critical risk, reopens a rejection, and stops until a revie
   assert.equal(satisfied.body.condition.status, 'ATTESTED');
   assert.equal(satisfied.body.condition.attestation, 'Attested by reviewer, not independently verified');
   assert.equal(satisfied.body.inspections.find(({ actor }) => actor === 'execution_police').decision, 'PASS');
-  assert.equal((await finish(api, reviewer, row.id)).case.status, 'closed');
+  assert.equal((await api.call(reviewer, `court/cases/${row.id}/advance`, {})).body.status, 'enforcement');
+  assert.equal((await api.call(reviewer, `court/cases/${row.id}/close`, { summary: 'Own case.' })).status, 403);
+  const closed = await close(api, independent, row.id);
+  assert.equal(closed.case.status, 'closed');
+  const records = closed.audit.length;
   assert.equal((await api.call(independent, path, submission)).status, 200);
+  assert.equal((await api.call(independent, `court/cases/${row.id}`)).body.audit.length, records);
+  assert.equal((await api.call(independent, path, { ...submission, summary: 'Another note.' })).status, 409);
+});
+
+test('Court never approves around a missing role and retries only the failed work', { skip: !database }, async (t) => {
+  const people = accounts();
+  const { author } = people;
+  let failing = true;
+  const api = await serve(t, people, {
+    intercept({ task }) {
+      if (failing && task.actor === 'ux_critic') return observation({ malformed: true });
+    },
+  });
+  const row = await startCase(api, author, await documented(api, author));
+  const stuck = await finish(api, author, row.id);
+  assert.equal(stuck.case.status, 'incomplete');
+  assert.equal(stuck.verdict, null);
+  assert.equal(stuck.assessments.length, 0);
+  assert.deepEqual(stuck.missing, ['ux_critic']);
+  assert.equal(stuck.permissions.retry, true);
+  assert.equal((await api.call(author, `court/cases/${row.id}/reopen`, { reason: 'r', newEvidence: 'e', sourceIds: [] })).status, 409);
+  assert.equal((await api.call(people.reader, `court/cases/${row.id}/retry`, {})).status, 403);
+  failing = false;
+  const before = api.requests.length;
+  assert.deepEqual((await api.call(author, `court/cases/${row.id}/retry`, {})).body, { status: 'analysis' });
+  const done = await finish(api, author, row.id);
+  assert.equal(done.case.status, 'enforcement');
+  assert.deepEqual(done.missing, []);
+  assert.equal(api.requests.slice(before).filter(({ task }) => task.kind === 'submission').length, 1);
+  assert.equal((await api.call(author, 'court/cases')).body.cases[0].degraded, false);
+});
+
+test('Court defers an empty or generic security review and asks for an outside reviewer', { skip: !database }, async (t) => {
+  const people = accounts();
+  const { author, reviewer } = people;
+  const api = await serve(t, people, {
+    observe({ task }, value) {
+      if (task.actor === 'security_officer' && task.kind === 'submission') {
+        value.securityReview = { disposition: 'no_critical_risk_found', notAssessed: [],
+          threats: ['One', 'Two'].map((surface) => ({ surface, finding: `${surface}: no issue was identified at all in general.`, evidenceRefs: [] })) };
+      }
+    },
+  });
+  const row = await startCase(api, author);
+  const detail = await finish(api, author, row.id);
+  assert.equal(detail.verdict.decision, 'DEFERRED');
+  assert.equal(detail.verdict.gate, 'security_review_insufficient');
+  assert.equal(detail.verdict.securityReview, 'insufficient');
+  const revision = { reason: 'Add detail.', newEvidence: 'A description of the access path.', sourceIds: [] };
+  assert.equal((await api.call(author, `court/cases/${row.id}/reopen`, revision)).status, 403);
+  assert.equal((await api.call(reviewer, `court/cases/${row.id}/reopen`, revision)).status, 201);
+});
+
+test('Court stops writing when the session ends and respects the department daily budget', { skip: !database }, async (t) => {
+  const people = accounts();
+  const { author } = people;
+  const api = await serve(t, people, { extra: { COURT_DAILY_LIMIT: '2' } });
+  const row = await startCase(api, author);
+  const path = `court/cases/${row.id}/advance`;
+  await api.call(author, path, {});
+  const step = await api.call(author, path, {});
+  assert.equal(step.body.paused, 'daily_limit');
+  assert.equal(step.body.status, 'analysis');
+  assert.deepEqual(step.body.missing, []);
+  assert.equal(api.requests.length, 2);
 });
 
 test('Court resumes across servers and publishes no verdict when one judge stays malformed', { skip: !database }, async (t) => {
@@ -311,6 +456,7 @@ test('Court enablement and simulation are explicit', { skip: !database }, async 
   const row = await startCase(simulated, author);
   const detail = await finish(simulated, author, row.id);
   assert.equal(detail.verdict.decision, 'DEFERRED');
+  assert.equal(detail.case.status, 'closed');
   assert.equal(detail.verdict.simulated, true);
   assert.ok(detail.submissions.every(({ simulated: flag }) => flag));
   assert.ok(detail.invocations.every(({ simulated: flag }) => flag));
@@ -336,11 +482,13 @@ test('Court preserves twelve case-budget calls for the judges', { skip: !databas
   } finally {
     await client.end();
   }
+  // Debaters may not spend the twelve calls held back for judges, and no verdict follows without them.
   const court = await finish(api, author, row.id);
   assert.equal(court.submissions.length, 0);
   assert.equal(court.missing.length, 10);
-  assert.equal(court.assessments.length, 3);
-  assert.equal(court.invocations.length, 51);
-  assert.equal(court.verdict.decision, 'DEFERRED');
-  assert.ok(api.requests.every(({ task }) => task.kind === 'assessment'));
+  assert.equal(court.invocations.length, 48);
+  assert.equal(court.case.status, 'incomplete');
+  assert.equal(court.verdict, null);
+  assert.equal(api.requests.length, 0);
+  assert.equal((await api.call(author, `court/cases/${row.id}/retry`, {})).status, 200);
 });

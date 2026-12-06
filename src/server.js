@@ -250,11 +250,17 @@ export function createApp(env = process.env, store, options = {}) {
     return next();
   });
 
+  const workspaceLimit = (limit) => rateLimit({
+    windowMs: 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false,
+    keyGenerator: (req) => prism ? `${req.actor.workspace}/${req.actor.department}` : req.actor.workspace,
+  });
   const court = prism && env.COURT_ENABLED === 'true';
   if (court) {
     const courtStore = createCourtStore(env.PRISM_DATABASE_URL);
-    app.use('/api/court', courtRoutes({
+    const limit = (value, fallback) => Number.isSafeInteger(Number(value ?? '')) && String(value ?? '').trim() ? Number(value) : fallback;
+    app.use('/api/court', workspaceLimit(120), courtRoutes({
       store: courtStore,
+      limits: { dailyLimit: limit(env.COURT_DAILY_LIMIT, 600), stepMs: limit(env.COURT_STEP_SECONDS, 100) * 1000 },
       router: createCourtRouter({ env, request, adaption: adaptionEnabled ? adaption : undefined,
         allowOllama: !secure, reserveHosted: reserveAdaption }),
       verifySession: demoLogin && (async (req) => {
@@ -263,10 +269,6 @@ export function createApp(env = process.env, store, options = {}) {
     }));
   }
 
-  const workspaceLimit = (limit) => rateLimit({
-    windowMs: 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false,
-    keyGenerator: (req) => prism ? `${req.actor.workspace}/${req.actor.department}` : req.actor.workspace,
-  });
   if (env.CLOUD_DEMO === 'true') app.use('/api', workspaceLimit(150));
   // Demo workspaces are persisted on first access, so IDs are stable everywhere.
   const withState = (req, fn, write = false) => {
