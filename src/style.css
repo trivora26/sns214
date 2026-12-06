@@ -893,7 +893,7 @@ button.sheet-hot:hover { background: var(--accent-soft); border-color: var(--acc
 .ask-split { grid-template-columns: minmax(0, 1fr); align-items: start; }
 .ask-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); min-width: 0; }
 @media (min-width: 1100px) {
-  .ask-split { grid-template-columns: minmax(0, 1.7fr) minmax(240px, 1fr); column-gap: var(--s8); }
+  .ask-split { max-width: 52rem; }
 }
 
 /* ---------- Comparisons, discoveries and releases ---------- */

@@ -70,7 +70,9 @@ test('uploads and reads a PDF source through the Library', async ({ page }) => {
   expect(result.status(), await result.text()).toBe(200);
   const uploaded = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Official TRIVORA brief' }) });
   await expect(uploaded).toBeVisible({ timeout: 10_000 });
-  await uploaded.getByRole('button', { name: 'Versions' }).click();
+  // Record actions live in the reading pane: open the record, then its versions.
+  await uploaded.getByRole('button', { name: 'Official TRIVORA brief' }).click();
+  await page.locator('#record-detail').getByRole('button', { name: 'Versions' }).click();
   await dialog.getByRole('button', { name: 'Read' }).click();
   await expect(dialog).toContainText('TRIVORA 2026');
 });

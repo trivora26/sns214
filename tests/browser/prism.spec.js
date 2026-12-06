@@ -239,7 +239,8 @@ test('pending disclosure card shows honest reviewer context and warnings only wh
     // Opening a Memory PR on the source must surface the under-review warning on the pending card.
     await navigate('Knowledge Library');
     await page.getByRole('article').filter({ has: page.getByRole('heading', { name: title }) })
-      .getByRole('button', { name: 'New version' }).click();
+      .getByRole('button', { name: title, exact: true }).click();
+    await page.locator('#record-detail').getByRole('button', { name: 'New version' }).click();
     await page.getByLabel('Or paste source text').fill('Updated supplier schedule for PUMP-7.');
     await page.getByRole('button', { name: 'Propose version' }).click();
     await expect(page.getByRole('heading', { name: 'Knowledge CI' })).toBeVisible();
@@ -375,7 +376,8 @@ test('overview surfaces pending releases, Memory PR names only releases approval
     await signIn(reviewerPage, 'Procurement Buyer');
     await navigate(reviewerPage, 'Knowledge Library');
     await reviewerPage.getByRole('article').filter({ has: reviewerPage.getByRole('heading', { name: sourceA }) })
-      .getByRole('button', { name: 'New version' }).click();
+      .getByRole('button', { name: sourceA, exact: true }).click();
+    await reviewerPage.locator('#record-detail').getByRole('button', { name: 'New version' }).click();
     await reviewerPage.getByLabel('Or paste source text').fill('Revised supplier schedule for BRACKET-12.');
     await reviewerPage.getByRole('button', { name: 'Propose version' }).click();
     await expect(reviewerPage.getByRole('heading', { name: 'Knowledge CI' })).toBeVisible();

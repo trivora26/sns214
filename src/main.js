@@ -572,7 +572,7 @@ function overview() {
   const live = currentRelease();
   const leadRelease = !open.length && state.role === 'reader' && Boolean(live);
   const trace = leadRelease ? releaseAside(live, 'overview-trace') : dependencyTrace(open[0]);
-  const release = leadRelease ? '' : releaseAside(live, 'section-block');
+  // A reader's lead is the release itself; for everyone else the stream's release track already shows the same fields.
   return `<div class="page overview-page">
     <header class="page-heading overview-head"><div><h1>Briefing</h1>${state.department ? `<p>${esc(deptName(state.department))}</p>` : ''}</div></header>
     <div class="overview-lead${trace ? ' has-trace' : ''}">
@@ -589,9 +589,8 @@ function overview() {
       </section>
       ${trace}
     </div>
-    <div class="overview-body${release ? ' has-release' : ''}">
+    <div class="overview-body">
       ${streamSection()}
-      ${release}
     </div>
     ${knowledgeMapSection()}
     ${state.demo ? `<div class="overview-bench">${evaluationCard()}</div>` : ''}
@@ -610,6 +609,7 @@ function recordPane() {
     <button type="button" class="button quiet record-back" data-action="record-back">Back to records</button>
     <p class="meta">${esc(`${cap(item.kind)} · ${item.project || 'No project'}`)}${state.prism ? ` · Private to ${esc(deptName(state.department))}` : ''}</p>
     <p class="record-heading">${esc(item.title)}</p>
+    <div class="row-actions"><button type="button" class="button quiet" data-action="versions:${esc(item.id)}">${icon('history')}Versions<span class="visually-hidden"> of ${esc(item.title)}</span></button>${canWrite() ? `<button type="button" class="button quiet" data-action="ingest:${esc(item.id)}">${icon('plus')}New version<span class="visually-hidden"> of ${esc(item.title)}</span></button>` : ''}</div>
     ${shown ? `<p class="meta">${esc(shown.origin)} · ${esc(shown.by)} · ${time(shown.at)}</p>
     <div class="field record-version"><label for="record-version">Version shown</label><select id="record-version">${[...item.versions].reverse().map((entry) => `<option value="${esc(entry.id)}"${entry.id === shown.id ? ' selected' : ''}>${esc(`Version ${entry.number}${entry.id === item.current ? ' · current' : ''}`)}</option>`).join('')}</select></div>
     <blockquote class="record-text">${esc(shown.text)}</blockquote>` : '<p>No version of this record is available.</p>'}
@@ -691,7 +691,6 @@ function library(decisions = false) {
           <p class="meta">Depends on ${item.dependencies.length} · Used by ${usedBy}</p>
           <div class="row-actions">${status(statusValue)}</div>
         </div>
-        <div class="row-actions"><button class="button quiet" data-action="versions:${esc(item.id)}">${icon('history')}Versions<span class="visually-hidden"> of ${esc(item.title)}</span></button>${canWrite() ? `<button class="button quiet" data-action="ingest:${esc(item.id)}">${icon('plus')}New version<span class="visually-hidden"> of ${esc(item.title)}</span></button>` : ''}</div>
       </article>`;
     }).join('')}</div></section>
     ${recordPane()}
@@ -797,8 +796,7 @@ function askAnswer() {
 function sampleQuestions(scope) {
   if (!state.prism) return ['What is the current production retry limit?'];
   if (scope === 'released') return ['What is the BRACKET-12 delivery delay?'];
-  return ['What is the BRACKET-12 delivery delay?', 'What is the BRACKET-12 delivery lead time from purchase order?',
-    'What is the negotiated BRACKET-12 price per unit?', 'How many weeks after the purchase order is the receiving bay booked?'];
+  return ['What is the BRACKET-12 delivery delay?', 'What is the negotiated BRACKET-12 price per unit?'];
 }
 
 function askView() {
@@ -816,18 +814,9 @@ function askView() {
     ${response
       ? `<section class="panel answer"><h2>${esc(question)}</h2>${askAnswer()}
         <div class="row-actions">${askedReleased ? '' : '<p class="hint">A short follow-up question may also use this one.</p>'}<button class="button quiet" data-action="new-question">Start over</button></div></section>`
-      : empty('No search yet', {
-        purpose: 'Ask Nexus retrieves exact passages from recorded sources without inventing answers.',
-        reason: 'You have not run a search in this session yet.',
-        nextAction: 'Enter a question above and choose Search evidence.',
-        outcome: 'Quoted passages appear here with links to open the full record.',
-        kind: 'general',
-      })}
+      : empty('No search yet', { purpose: 'Quoted passages appear here with links to open the full record.', kind: 'general' })}
   </div>
-  <aside class="section-block ask-scope-note" aria-labelledby="scope-note-title"><h2 id="scope-note-title">What gets searched</h2>
-    <p>Results quote sources recorded in your vault. Historical versions are searched only when you include them.</p>
-    ${state.prism ? '<p>Approved packages hold only released delivery facts. The two scopes are searched separately.</p>' : ''}
-  </aside></div>`;
+  </div>`;
 }
 
 const USABLE_RELEASE_STATUSES = new Set(['active', 'confirmed valid', 'updated']);
@@ -946,7 +935,6 @@ function changePanel(change, isReview) {
         <p>${plural(affected.length, 'record')} linked: ${direct} directly, ${affected.length - direct} through another record.</p>
         ${incomplete ? notice('warning', 'Analysis incomplete', 'Part of a stored path refers to a record that is no longer available.') : ''}
         ${lineageArt(change, source)}
-        <p class="hint">Covers dependency links people recorded, one shortest path per record. Anything that relies on this source without a recorded link is not listed.</p>
       </section>`
     : `<section class="ci-step ci-reach"><h3><span class="ci-step-num" aria-hidden="true">2</span>What depends on it</h3>
         ${delta.kind === 'formatting' ? '<p>A formatting change does not reach linked records.</p>' : '<p>No recorded links point to this source, so no other record needs review.</p>'}

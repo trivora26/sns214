@@ -423,7 +423,7 @@ export function lineageArt(change, getSource) {
         <defs>${arrowMarker(arrowN, pending ? 'edge-arrow-pending' : 'edge-arrow')}</defs>${narrowEdges}${narrowNodes}
       </svg>
     </div>
-    <figcaption class="art-caption">Drawn from the dependency links people recorded: one shortest path to each affected record.${pending ? ' Highlighted paths are waiting for review.' : ''}</figcaption>
+    <figcaption class="art-caption">Drawn from the dependency links people recorded: one shortest path to each affected record. Anything that relies on this source without a recorded link is not listed.${pending ? ' Highlighted paths are waiting for review.' : ''}</figcaption>
   </figure>`;
 }
 
