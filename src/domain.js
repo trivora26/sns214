@@ -43,25 +43,82 @@ function version(text, source, actor, origin) {
   return { id: randomUUID(), number: source.versions.length + 1, text, hash: hash(text), at: now(), by: actor.id, origin };
 }
 
-export function passages(version) {
-  return [...version.text.matchAll(/[^\r\n.!?]+(?:[.!?]+|(?=[\r\n]|$))/g)].flatMap((entry) => {
+const collapse = (text) => text.replace(/\s+/g, ' ').trim();
+// Lines that carry structure of their own: indentation, headings, list and table
+// markers, quotes, fences and "label:" fields. Other lines are soft wraps.
+const structuralLine = /^(\s|#{1,6}\s|[-*+•]\s|\d{1,3}[.)]\s|[a-zA-Z][.)]\s|>|\||```|~~~|[^:\n]{1,40}:(\s|$))/;
+
+// "key = value" or "key: value" on a line of its own.
+const settingLine = /^\s*(?:[\w$.\-[\]]+\s*=\s*\S|[\w.\-]+:(?:\s*\S+)?\s*$)/;
+const numberedLine = /^\s*\d{1,3}[.)]\s/;
+
+// Paragraphs of a text: soft-wrapped lines stay together, while blank lines,
+// headings, list items, table rows, fenced lines and settings stay apart.
+function paragraphs(text) {
+  const units = [];
+  let unit;
+  let fenced = false;
+  let heading = '';
+  for (const { 0: line, index } of text.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)) {
+    const bare = line.trim();
+    const fence = /^(```|~~~)/.test(bare);
+    if (fence) fenced = !fenced;
+    if (!bare) {
+      unit = undefined;
+      continue;
+    }
+    const setting = settingLine.test(bare);
+    // A wrapped line can begin with a number ("... is\n7. Then"); that is not a list.
+    const wrappedNumber = unit && numberedLine.test(bare) && !numberedLine.test(unit.first) && !/[.!?:]$/.test(unit.last);
+    const marked = structuralLine.test(bare) && !wrappedNumber && !/^\p{Ll}[^:\n]{0,39}:(\s|$)/u.test(bare);
+    const title = /^#{1,6}\s/.test(bare) || /^[^.!?=]{1,80}:$/.test(bare);
+    if (!unit || fenced || fence || setting || marked) {
+      unit = { start: index, first: bare, heading };
+      units.push(unit);
+    }
+    unit.end = index + line.trimEnd().length;
+    unit.last = bare;
+    if (title && unit.first === bare) heading = bare;
+    if (fenced || fence || setting || title || /^(\||([-=*_])\2{2,}$)/.test(bare)) unit = undefined;
+  }
+  return units;
+}
+
+// A sentence ends at punctuation followed by space, so "2.5" and "prod.retryLimit"
+// stay whole. A following lowercase word, or "e.g.", "i.e." or "approx.", means
+// the sentence goes on.
+const sentenceEnd = /(?<![.!?]|\b(?:e\.g|i\.e|approx))[.!?]+["'”’)\]]*(?=\s+(?![\s\p{Ll}])|\s*$)/gu;
+
+function segments(text) {
+  return paragraphs(text).flatMap(({ start: from, end: to, heading }, paragraph) => {
+    const unit = text.slice(from, to);
+    const cuts = [...unit.matchAll(sentenceEnd)].map((match) => match.index + match[0].length);
     const result = [];
-    for (let cursor = 0, end = 0; cursor < entry[0].length; cursor = end) {
-      end = cursor + 560;
-      if (/[\uD800-\uDBFF]/.test(entry[0].charAt(end - 1))) end += 1; // keep surrogate pairs whole
-      const raw = entry[0].slice(cursor, end);
-      if (!raw.trim()) continue;
-      const start = entry.index + cursor + raw.length - raw.trimStart().length;
-      result.push({ start, end: start + raw.trim().length, quote: raw.trim() });
+    let previous = 0;
+    for (const cut of [...cuts, unit.length]) {
+      const sentence = unit.slice(previous, cut);
+      const offset = from + previous;
+      previous = cut;
+      if (!/[^\s.!?]/.test(sentence)) continue;
+      for (let cursor = 0, end = 0; cursor < sentence.length; cursor = end) {
+        end = cursor + 560;
+        // Prefer to break an over-long sentence between words, never inside a number.
+        const space = end < sentence.length ? sentence.slice(cursor, end).search(/\s\S*$/) : -1;
+        if (space > 280) end = cursor + space;
+        else if (/[\uD800-\uDBFF]/.test(sentence.charAt(end - 1))) end += 1; // keep surrogate pairs whole
+        const raw = sentence.slice(cursor, end);
+        if (!raw.trim()) continue;
+        const start = offset + cursor + raw.length - raw.trimStart().length;
+        result.push({ start, end: start + raw.trim().length, quote: raw.trim(), paragraph, heading });
+      }
     }
     return result;
   });
 }
 
-const collapse = (text) => text.replace(/\s+/g, ' ').trim();
-// Lines that carry structure of their own: indentation, headings, list and table
-// markers, quotes, fences and "label:" fields. Other lines are soft wraps.
-const structuralLine = /^(\s|#{1,6}\s|[-*+•]\s|\d{1,3}[.)]\s|[a-zA-Z][.)]\s|>|\||```|~~~|[^:\n]{1,40}:(\s|$))/;
+export function passages(version) {
+  return segments(version.text).map(({ start, end, quote }) => ({ start, end, quote }));
+}
 
 // Canonical form that ignores only soft wrapping and repeated spacing.
 function layout(text) {
@@ -150,14 +207,45 @@ const aliases = {
   timeout: 'timeout', timeouts: 'timeout', stalls: 'timeout', stalled: 'timeout', hanging: 'timeout',
   refresh: 'refresh', renewal: 'refresh', renewing: 'refresh', renew: 'refresh',
   auth: 'auth', authentication: 'auth', credentials: 'auth', credential: 'auth', token: 'auth', tokens: 'auth', session: 'auth', sessions: 'auth',
-  cache: 'cache', cached: 'cache', caching: 'cache', production: 'production', live: 'production',
-  limits: 'limit', maximum: 'limit', cap: 'limit', policy: 'policy', policies: 'policy',
+  cache: 'cache', cached: 'cache', caching: 'cache', production: 'production', prod: 'production', live: 'production',
+  limits: 'limit', max: 'limit', maximum: 'limit', cap: 'limit', policy: 'policy', policies: 'policy',
 };
 const stop = new Set('a an the is are was were i we you to for in of on about what whats how many can could did do does why did our now it and or use as at by which tell me this that set has have its current before after used should from with when'.split(' '));
 export function words(text, expand = true) {
   return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !stop.has(word)).map((word) => expand ? aliases[word] ?? word : word));
 }
 const shared = (a, b) => [...a].filter((token) => b.has(token));
+
+// "retryLimit" also reads as "retry Limit". Names such as "GitHub" are left alone.
+const identifiers = (text) => text.replace(/\b\p{Ll}+(?:\p{Lu}[\p{Ll}\p{N}]*)+\b/gu,
+  (name) => `${name} ${name.replace(/(?=\p{Lu})/gu, ' ')}`);
+
+const environmentPatterns = [
+  ['production', /\b(?:prod|production|live environment|in live)\b/],
+  ['staging', /\bstaging\b(?!\s+(?:area|bay|lane)\b)/],
+  ['development', /\b(?:dev|development)\b/],
+  ['test', /\b(?:qa|uat|test environment|in test)\b/],
+  ['sandbox', /\bsandbox\b/],
+  ['preproduction', /\bpreproduction\b/],
+  ['nonproduction', /\bnonproduction\b/],
+];
+
+// The deployment environments a piece of text names.
+function environments(text) {
+  const plain = identifiers(text).toLowerCase().replaceAll('_', ' ')
+    .replace(/\b(non|pre)[- ]?prod(?:uction)?\b/g, '$1production');
+  return environmentPatterns.filter(([, pattern]) => pattern.test(plain)).map(([name]) => name);
+}
+
+// Evidence naming only other environments does not answer a question about one.
+function otherEnvironment(wanted, named) {
+  if (!wanted.length || !named.length) return false;
+  const allowed = new Set(wanted);
+  if (allowed.has('nonproduction')) ['staging', 'development', 'test', 'sandbox', 'preproduction'].forEach((name) => allowed.add(name));
+  return !named.some((name) => allowed.has(name));
+}
+
+const hasValue = (text) => /(?<![\p{L}\p{N}_-])\p{N}|\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty)\b/iu.test(text);
 
 function discover(state, issue, candidate) {
   if (!issue.project || !candidate.project || issue.project.toLowerCase() === candidate.project.toLowerCase()) return;
@@ -299,7 +387,7 @@ export function feedback(state, actor, id, value) {
   return discovery;
 }
 
-export function findEvidence(state, query, { followup = '', history = false, baseline = false, limit = 6, includeRejected = true } = {}) {
+export function findEvidence(state, query, { followup = '', history = false, baseline = false, limit = 6, includeRejected = true, matchEnvironment = !baseline } = {}) {
   const queryWords = words(query, !baseline);
   const contextWords = words(followup, !baseline);
   const candidates = [];
@@ -309,31 +397,56 @@ export function findEvidence(state, query, { followup = '', history = false, bas
     const versions = history ? source.versions : source.versions.filter((entry) => entry.id === source.current && !hidden);
     for (const entry of versions) {
       if (!includeRejected && versionStatus(state, source, entry) === 'rejected') continue;
-      for (const passage of passages(entry)) {
-        const body = words(passage.quote, !baseline);
+      const parts = segments(entry.text);
+      let scoped = { paragraph: -1, named: [] };
+      parts.forEach(({ paragraph, heading, ...passage }, index) => {
+        const body = words(baseline ? passage.quote : identifiers(passage.quote), !baseline);
         const title = words(source.title, !baseline);
         const terms = new Set([...body, ...title]);
         terms.forEach((term) => dictionary.set(term, (dictionary.get(term) ?? 0) + 1));
-        candidates.push({ source, entry, passage, body, title, terms });
-      }
+        // A sentence without an environment of its own takes the one set earlier
+        // in its paragraph, then by its heading, then by the source title.
+        let named = environments(passage.quote);
+        if (!named.length && scoped.paragraph === paragraph) named = scoped.named;
+        scoped = { paragraph, named };
+        if (!named.length) named = environments(heading);
+        if (!named.length) named = environments(source.title);
+        const next = parts[index + 1]?.paragraph === paragraph ? parts[index + 1] : undefined;
+        candidates.push({ source, entry, passage, body, title, terms, named, next });
+      });
     }
   }
   const followupMode = !baseline && contextWords.size && (queryWords.size < 3 || /\b(it|that|they|those|them|earlier|previously|instead)\b/i.test(query));
   const weight = (word) => Math.log(1 + candidates.length / (dictionary.get(word) ?? 1));
-  const ranked = candidates.flatMap(({ source, entry, passage, body, title, terms }) => {
+  const covered = new Set();
+  let wanted = matchEnvironment ? environments(query) : [];
+  if (matchEnvironment && !wanted.length && followupMode) wanted = environments(followup);
+  const ranked = candidates.flatMap(({ source, entry, passage, body, title, terms, named, next }) => {
+    if (otherEnvironment(wanted, named)) return [];
     const overlap = shared(queryWords, terms);
     const context = followupMode ? shared(contextWords, terms) : [];
     if (!overlap.length && !context.length) return [];
     if (!baseline && queryWords.size > 2 && overlap.length < 2 && !context.length) return [];
     const score = baseline ? overlap.length : overlap.reduce((sum, word) => sum + weight(word) * (body.has(word) ? 1 : 0.6) * (title.has(word) ? 1.2 : 1), 0)
       + context.reduce((sum, word) => sum + weight(word) * 0.35, 0);
+    // "Requests are retried. The limit is 7." keeps the sentence holding the value.
+    // The match itself is unchanged: only an accepted passage is extended.
+    let { end } = passage;
+    // A sentence matched only through its source title is not extended.
+    if (!baseline && next && next.end - passage.start <= 560 && shared(queryWords, body).length && !hasValue(passage.quote) && hasValue(next.quote)
+      && shared(queryWords, words(identifiers(next.quote))).length && !otherEnvironment(wanted, environments(next.quote))) {
+      end = next.end;
+      covered.add(`${entry.id}:${next.start}`);
+    }
     const underReview = state.changes.some((change) => change.status === 'review required' && (change.sourceId === source.id || change.affected.some((hit) => hit.sourceId === source.id)));
     const lifecycle = versionStatus(state, source, entry);
     return [{ sourceId: source.id, title: source.title, kind: source.kind, number: entry.number, versionId: entry.id,
       current: lifecycle === 'current', versionStatus: lifecycle,
-      underReview, score, ...passage }];
+      underReview, score, start: passage.start, end, quote: entry.text.slice(passage.start, end) }];
   }).sort((a, b) => b.score - a.score);
-  return ranked.slice(0, limit).map((entry, index) => ({ ...entry, id: index + 1 }));
+  // An extended passage and the sentence inside it are one piece of evidence.
+  const distinct = ranked.filter((item) => !covered.has(`${item.versionId}:${item.start}`));
+  return distinct.slice(0, limit).map((entry, index) => ({ ...entry, id: index + 1 }));
 }
 
 export const demoReviewer = { id: 'Demo reviewer', role: 'reviewer' };

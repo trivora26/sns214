@@ -398,7 +398,7 @@ export function createApp(env = process.env, store, options = {}) {
     const proposed = req.body?.proposed;
     if (typeof proposed !== 'string' || !proposed.trim() || proposed.length > 1000) throw new Problem(400, 'Enter a proposal of up to 1,000 characters.');
     const brief = await withState(req, (state) => {
-      const evidence = findEvidence(state, proposed, { history: true, includeRejected: false });
+      const evidence = findEvidence(state, proposed, { history: true, includeRejected: false, matchEnvironment: false });
       const related = new Set(evidence.map((item) => item.sourceId));
       const open = state.changes.filter((change) => change.status === 'review required' &&
         (related.has(change.sourceId) || change.affected.some((hit) => related.has(hit.sourceId))));
