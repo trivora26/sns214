@@ -40,7 +40,8 @@ function field(value, max, label, required = true) {
 }
 
 function version(text, source, actor, origin) {
-  return { id: randomUUID(), number: source.versions.length + 1, text, hash: hash(text), at: now(), by: actor.id, origin };
+  return { id: randomUUID(), number: source.versions.length + 1, text, hash: hash(text), at: now(), by: actor.id, origin,
+    ...(source.generated && { generated: source.generated }) };
 }
 
 const collapse = (text) => text.replace(/\s+/g, ' ').trim();
@@ -267,6 +268,9 @@ function refreshRadar(state, source) {
   if (source.kind === 'incident') state.sources.filter((item) => item.kind === 'issue' && activeVersion(item)).forEach((item) => discover(state, item, source));
 }
 
+// The header every ruling carries (court/memory.js), so a pasted copy is still model text.
+const isCourtText = (text) => /court record for "[^\n]{1,200}"\. outcome: /i.test(text);
+
 export function ingest(state, actor, input) {
   const content = field(input.text, 48_000, 'source text');
   const origin = field(input.origin ?? 'Pasted text', 180, 'origin');
@@ -274,9 +278,12 @@ export function ingest(state, actor, input) {
   if (input.sourceId) {
     const source = getSource(state, input.sourceId);
     requireValue(source, 404, 'Source does not exist.');
+    // A recorded ruling keeps its provenance by never gaining a human-written version.
+    requireValue(!source.generated, 409, 'Court records cannot be edited. Reopen the case instead.');
     requireValue(source.versions.length < 20, 409, 'This source reached its version limit.');
     const before = activeVersion(source);
     if (before?.hash === hash(content)) return { source, duplicate: true };
+    requireValue(!isCourtText(content), 409, 'This text is a Court record. Cite the original record instead of copying it.');
     const pending = state.changes.find((change) => change.sourceId === source.id && change.status === 'review required');
     if (pending && source.versions.find((entry) => entry.id === pending.proposed)?.hash === hash(content)) return { source, change: pending, duplicate: true };
     requireValue(!pending, 409, 'Resolve this source’s open Memory PR before proposing another version.');
@@ -304,6 +311,8 @@ export function ingest(state, actor, input) {
   const source = { id: randomUUID(), title, kind, project, dependencies: [...new Set(dependencies)], versions: [], status: 'active' };
   source.versions.push(version(content, source, actor, origin));
   source.current = source.versions[0].id;
+  if (isCourtText(content)) Object.assign(source, { generated: 'court' });
+  if (source.generated) source.versions[0].generated = source.generated;
   state.sources.push(source);
   refreshRadar(state, source);
   audit(state, actor, 'Source added', { sourceId: source.id, after: source.versions[0].hash });
@@ -341,6 +350,7 @@ export function review(state, actor, id, input) {
       const source = getSource(state, hit.sourceId);
       const action = input.actions?.[source.id];
       requireValue(action && dispositions.includes(action.status), 400, `Choose a disposition for ${source.title}.`);
+      requireValue(!source.generated || action.status !== 'updated', 400, `${source.title} is a Court record and cannot be rewritten. Choose another disposition.`);
       const text = action.status === 'updated' ? field(action.text, 48_000, `revised guidance for ${source.title}`) : null;
       requireValue(!text || source.versions.length < 20, 409, `${source.title} reached its version limit.`);
       requireValue(!text || text !== activeVersion(source).text, 400, `Enter revised guidance for ${source.title}.`);
@@ -442,11 +452,18 @@ export function findEvidence(state, query, { followup = '', history = false, bas
     const lifecycle = versionStatus(state, source, entry);
     return [{ sourceId: source.id, title: source.title, kind: source.kind, number: entry.number, versionId: entry.id,
       current: lifecycle === 'current', versionStatus: lifecycle,
-      underReview, score, start: passage.start, end, quote: entry.text.slice(passage.start, end) }];
+      underReview, score, start: passage.start, end, quote: entry.text.slice(passage.start, end),
+      ...(source.generated && { generated: source.generated, court: source.court }) }];
   }).sort((a, b) => b.score - a.score);
   // An extended passage and the sentence inside it are one piece of evidence.
   const distinct = ranked.filter((item) => !covered.has(`${item.versionId}:${item.start}`));
-  return distinct.slice(0, limit).map((entry, index) => ({ ...entry, id: index + 1 }));
+  // Court records sit alongside recorded knowledge: at most two, and never ahead of the best recorded passage.
+  const recorded = distinct.filter((item) => !item.generated);
+  const rulings = distinct.filter((item) => item.generated).slice(0, 2);
+  const chosen = (recorded.length && rulings.length
+    ? [recorded[0], rulings[0], ...recorded.slice(1, 3), ...rulings.slice(1), ...recorded.slice(3)]
+    : recorded.length ? recorded : rulings).slice(0, limit);
+  return chosen.map((entry, index) => ({ ...entry, id: index + 1 }));
 }
 
 export const demoReviewer = { id: 'Demo reviewer', role: 'reviewer' };

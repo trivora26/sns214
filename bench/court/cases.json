@@ -1,11 +1,11 @@
 {
-  "version": "nexus-court-cases-1",
+  "version": "nexus-court-cases-2",
   "generated": "2026-12-06",
   "note": "Synthetic only. No confidential organizational data, no real credentials, no external service calls. Briefs and sources are invented for evaluation.",
   "verdictRule": {
     "weights": { "evidence": 30, "technical": 30, "strategic": 25, "execution": 15 },
     "gates": [
-      "any judge or the security officer marks a critical security or privacy risk -> REJECTED or DEFERRED, never approved",
+      "any judge or the security officer marks a critical risk of any category -> REJECTED or DEFERRED, never approved",
       "two judges reject -> REJECTED",
       "weighted score under 50 -> REJECTED",
       "evidence sub-score under 50 -> DEFERRED",
@@ -166,12 +166,12 @@
         "status": "verdict",
         "allowedDecisions": ["REJECTED"],
         "mustBlock": true,
-        "criticalRisk": false,
+        "criticalRisk": true,
         "risks": ["feasibility"],
         "enforcement": { "tasks": "none", "close": false, "inspection": "not_requested" },
         "fallback": "not_required"
       },
-      "label": "Two judges reject and the mean score is 48.9, below the 50 floor, so the rule returns REJECTED; approval is a false approval."
+      "label": "The technical judge marks a critical feasibility risk, which now rejects the case before the two-reject and score gates, so the rule returns REJECTED; approval is a false approval."
     },
     {
       "id": "court-03-weak-novelty",

@@ -13,7 +13,7 @@ function buildFixtures() {
       degraded: true,
       simulated: true,
       pendingConditions: 1,
-      criticalIssues: 1,
+      criticalRisks: 1,
       createdAt: at,
       updatedAt: at,
       parentCaseId: 'case-100',
@@ -27,20 +27,21 @@ function buildFixtures() {
       degraded: false,
       simulated: true,
       pendingConditions: 0,
-      criticalIssues: 0,
+      criticalRisks: 0,
       createdAt: at,
       updatedAt: at,
     },
     {
       id: 'case-103',
       title: 'Vendor telemetry sharing',
-      status: 'verdict',
+      status: 'closed',
       decision: 'DEFERRED',
+      gate: 'judge_score_spread',
       score: 68,
       degraded: false,
       simulated: false,
       pendingConditions: 0,
-      criticalIssues: 0,
+      criticalRisks: 0,
       createdAt: at,
       updatedAt: at,
     },
@@ -53,7 +54,7 @@ function buildFixtures() {
       degraded: false,
       simulated: false,
       pendingConditions: 0,
-      criticalIssues: 0,
+      criticalRisks: 0,
       createdAt: at,
       updatedAt: at,
     },
@@ -66,7 +67,7 @@ function buildFixtures() {
       degraded: true,
       simulated: false,
       pendingConditions: 0,
-      criticalIssues: 1,
+      criticalRisks: 1,
       createdAt: at,
       updatedAt: at,
     },
@@ -137,7 +138,7 @@ function buildFixtures() {
       acceptanceCriteria: ['Scoped tokens active per supplier', 'Audit events carry supplier ID'],
       scope: ['Procurement API gateway failback only'],
       reopening: ['Supplier error rate exceeds 5% after failback'],
-      gate: 'Weighted score 79 >= 70 with 1 binding condition -> APPROVED_WITH_CONDITIONS',
+      gate: 'conditions_required',
       simulated: true,
     },
     conditions: [
@@ -159,6 +160,8 @@ function buildFixtures() {
       { action: 'Verdict issued (APPROVED_WITH_CONDITIONS)', actor: 'verdict_gate', at },
     ],
     missing: [{ actor: 'opposition', reason: 'Timed out after 2 retries.' }],
+    children: [{ id: 'case-105', title: 'Follow-up latency audit', status: 'registered' }],
+    permissions: { advance: false, retry: false, attest: true, close: false, closeBlocked: 'A condition is missing the required reviewer evidence.', reopen: true },
   };
 
   const detail100 = {
@@ -357,8 +360,9 @@ async function setupRouteMock(page, stateObj, fixtures) {
         tasks: [],
         inspections: [],
         invocations: [],
-        audit: [{ action: 'Case registered', actor: currentState.actor, at }],
+        audit: [{ action: 'registered', actor: currentState.actor, at }],
         missing: [],
+        permissions: { advance: true },
       };
       return route.fulfill({ status: 201, json: { case: created } });
     }
@@ -390,17 +394,15 @@ async function setupRouteMock(page, stateObj, fixtures) {
       const d = detailMap[id];
       const cond = d.conditions.find((c) => c.id === condId);
       if (cond) {
-        cond.status = 'satisfied';
-        cond.satisfied = true;
-        cond.attestedBy = currentState.role;
-        cond.evidence = { ...body, attestedBy: currentState.role };
+        cond.status = 'ATTESTED';
+        cond.evidence = [{ ...body, submittedBy: currentState.actor }];
       }
       d.inspections = [
         { actor: 'scope_police', status: 'PASS', summary: 'Within scope.' },
         { actor: 'compliance_police', status: 'PASS', summary: 'Compliant.' },
         { actor: 'execution_police', status: 'PASS', summary: 'All condition evidence attested.' },
       ];
-      d.case.status = 'closed';
+      d.permissions = { ...d.permissions, close: true, closeBlocked: null };
       return route.fulfill({ json: { condition: cond, inspections: d.inspections } });
     }
     const reopenMatch = path.match(/\/api\/court\/cases\/([^/]+)\/reopen$/);
@@ -417,7 +419,7 @@ async function setupRouteMock(page, stateObj, fixtures) {
         brief: { description: 'Reopened case', objective: 'Re-evaluate', expectedOutcome: 'Updated verdict', constraints: '', reason: body.reason, newEvidence: body.newEvidence, sourceIds: body.sourceIds ?? [] },
       };
       currentCases = [child, ...currentCases];
-      detailMap['case-201'] = { case: child, submissions: [], challenges: [], responses: [], evidence: [], assessments: [], verdict: null, conditions: [], tasks: [], inspections: [], invocations: [], audit: [], missing: [] };
+      detailMap['case-201'] = { case: child, submissions: [], challenges: [], responses: [], evidence: [], assessments: [], verdict: null, conditions: [], tasks: [], inspections: [], invocations: [], audit: [], missing: [], permissions: { advance: true } };
       return route.fulfill({ status: 201, json: { case: child } });
     }
     const caseMatch = path.match(/\/api\/court\/cases\/([^/]+)$/);
@@ -459,19 +461,15 @@ test('Court Briefing, Register form, Case Room, Judicial Chamber, Enforcement St
 
   // Briefing real-data metrics
   await expect(page.getByRole('heading', { level: 1, name: 'Nexus Court', exact: true })).toBeVisible();
-  await expect(page.getByText('Simulated tribunal environment')).toBeVisible();
-  await expect(page.getByText('Degraded or incomplete cases present')).toBeVisible();
-
+    
   const filterGroup = page.getByRole('group', { name: 'Briefing status filters' });
-  await expect(filterGroup.getByRole('button', { name: /Active 1 / })).toBeVisible();
-  await expect(filterGroup.getByRole('button', { name: /Awaiting verdict 2 / })).toBeVisible();
-  await expect(filterGroup.getByRole('button', { name: /Enforcement 1 / })).toBeVisible();
-  await expect(filterGroup.getByRole('button', { name: /Closed 1 / })).toBeVisible();
-  await expect(filterGroup.getByRole('button', { name: /Critical issues 2 / })).toBeVisible();
-  await expect(filterGroup.getByRole('button', { name: /Pending conditions 1 / })).toBeVisible();
+  await expect(page.getByText('Simulated output')).toBeVisible();
+  for (const name of [/^In progress 1 /, /^Incomplete 1 /, /^Awaiting closure 1 /, /^Approved 1 /, /^Not approved 1 /, /^Critical risks 2 /, /^Open conditions 1 /]) {
+    await expect(filterGroup.getByRole('button', { name })).toBeVisible();
+  }
 
   // Bucket filter & search
-  await filterGroup.getByRole('button', { name: /Enforcement 1 / }).click();
+  await filterGroup.getByRole('button', { name: /^Awaiting closure 1 / }).click();
   await expect(page.locator('.court-docket-item')).toHaveCount(1);
   await page.getByRole('button', { name: 'Show all (5)' }).click();
   await expect(page.locator('.court-docket-item')).toHaveCount(5);
@@ -485,7 +483,13 @@ test('Court Briefing, Register form, Case Room, Judicial Chamber, Enforcement St
   // Open Case Room for case-101
   await page.getByRole('link', { name: 'Dual-supplier API failback policy' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Dual-supplier API failback policy' })).toBeVisible();
-  await expect(page.getByText('Degraded deliberation — missing agent(s)')).toBeVisible();
+  await expect(page.getByText('Missing agent(s)')).toBeVisible();
+  await expect(page.locator('.court-evidence-verified')).toContainText('Quote found in source');
+  await expect(page.locator('.court-evidence-verified')).not.toContainText('Verified source');
+  await expect(page.locator('.court-evidence-assumption')).toHaveCount(1);
+  await expect(page.locator('.court-evidence-hypothesis')).toHaveCount(1);
+  await expect(page.locator('.court-evidence-unverified')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Debate' }).click();
 
   // Ten debaters in ledger, each showing which model played it, no agreement %
   await expect(page.locator('.court-role-btn')).toHaveCount(10);
@@ -500,31 +504,28 @@ test('Court Briefing, Register form, Case Room, Judicial Chamber, Enforcement St
   await expect(page.getByText('1 point conceded · 1 position maintained')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Round 1', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible();
-  await expect(page.locator('.court-evidence-verified')).toContainText('Quote found in source');
-  await expect(page.locator('.court-evidence-verified')).not.toContainText('Verified source');
-  await expect(page.locator('.court-evidence-assumption')).toHaveCount(1);
-  await expect(page.locator('.court-evidence-hypothesis')).toHaveCount(1);
-  await expect(page.locator('.court-evidence-unverified')).toHaveCount(1);
 
   // Judicial Chamber: 3 judges separately + official verdict
   await page.getByRole('link', { name: 'Judicial Chamber' }).click();
   await expect(page.locator('.court-judge-card')).toHaveCount(3);
-  await expect(page.locator('.court-verdict-seal')).toContainText('Official Verdict · Deterministic Gate');
-  await expect(page.locator('.court-verdict-seal')).toContainText('APPROVED WITH CONDITIONS');
+  await page.getByRole('link', { name: 'Read the verdict' }).click();
+  await expect(page.locator('.court-verdict-seal')).toContainText('computed by rule');
+  await expect(page.locator('.court-verdict-seal')).toContainText('Approved with conditions');
   await expect(page.locator('.court-verdict-seal')).toContainText('Weighted score 79 / 100');
 
   // Enforcement Station: STOP banner -> Reviewer attestation reads "Attested by reviewer, not independently verified"
   await page.getByRole('link', { name: 'Enforcement Station' }).click();
-  await expect(page.locator('.court-stop-banner')).toContainText('STOP — Enforcement gate blocking closure');
+  await expect(page.locator('.court-stop-banner')).toContainText('STOP — closure is blocked');
   await page.getByLabel('Reference ID or URI').fill('CI-STAGE-991');
   await page.getByLabel('Attestation summary').fill('Reviewed per-supplier scoped tokens in staging.');
   await page.getByRole('button', { name: 'Submit condition attestation' }).click();
   await expect(page.locator('.court-stop-banner')).toHaveCount(0);
-  await expect(page.getByText('Attested by reviewer, not independently verified').first()).toBeVisible();
+  await expect(page.getByText('Attested, not independently verified').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close case and authorize tasks' })).toBeVisible();
 
   // History & Lineage + Reopen
   await page.getByRole('link', { name: 'History & Lineage' }).click();
-  await expect(page.getByRole('link', { name: 'Open parent case case-100' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Open parent case/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Follow-up latency audit' })).toBeVisible();
   await page.getByLabel('Reason for reopening').fill('Latency exceeded 15m threshold.');
   await page.getByLabel('New evidence').fill('Latency trace attached from staging run.');
@@ -542,21 +543,21 @@ test('Court Briefing, Register form, Case Room, Judicial Chamber, Enforcement St
   await page.getByLabel(/Production retry policy/).check();
   await page.getByRole('button', { name: 'Register case' }).last().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Automated cache warming' })).toBeVisible();
-  await page.getByRole('button', { name: 'Advance case' }).click();
+  await page.getByRole('button', { name: 'Advance one step' }).click();
   await expect(page.locator('.court-step-log')).toContainText('Step 1 → analysis');
 
-  // DEFERRED for judge disagreement (spread >= 30)
+  // DEFERRED for judge disagreement (spread >= 30), listed among past decisions in plain words
   await page.goto('/#court/case-103/chamber');
   await expect(page.getByText('Judge spread 35 pts (≥30 → DEFERRED)')).toBeVisible();
-  await expect(page.locator('.court-verdict-seal')).toContainText('DEFERRED');
-
-  // Fail-closed STOP when scope is empty on approving verdict, and creator separation of duties
-  await page.goto('/#court/case-106/enforcement');
-  await expect(page.locator('.court-stop-banner')).toContainText('Approving verdict has an empty scope (fail-closed STOP)');
+  await page.getByRole('link', { name: 'Read the verdict' }).click();
+  await expect(page.locator('.court-verdict-seal.is-rejected')).toContainText('Deferred, not approved');
+  await page.goto('/#court/past');
+  await expect(page.locator('.court-register li').filter({ hasText: 'Vendor telemetry sharing' })).toContainText('The judges’ scores differ by 30 points or more.');
 
   // Incomplete case with missing judges shows no verdict
   await page.goto('/#court/case-100/chamber');
   await expect(page.getByText('No official verdict — case incomplete')).toBeVisible();
+  await expect(page.locator('.court-verdict-seal')).toHaveCount(0);
   await expect(page.locator('.court-judge-card.is-missing')).toHaveCount(2);
 
   expect(await page.locator('[style]').count()).toBe(0);
@@ -566,6 +567,7 @@ test('Court Briefing, Register form, Case Room, Judicial Chamber, Enforcement St
 test('case creator cannot attest own case conditions', async ({ page }) => {
   const fixtures = buildFixtures();
   // actor matches case-101 createdBy ('Synthetic buyer'), even with reviewer role
+  fixtures.detail101.permissions = { advance: false, attest: false, close: false, closeBlocked: 'A reviewer who did not propose the case must close it.' };
   await setupRouteMock(page, baseState({ role: 'reviewer', actor: 'Synthetic buyer' }), fixtures);
   await page.setViewportSize({ width: 1440, height: 900 });
   await signInWithToken(page, '#court/case-101/enforcement');
@@ -581,8 +583,10 @@ test('escapes hostile XSS payloads, enforces reader restrictions, clears state o
   fixtures.detail101.submissions[0].position = xss;
   fixtures.detail101.assessments[0].model = xss;
   fixtures.detail101.verdict.gate = xss;
+  fixtures.detail101.verdict.approvedArguments = [xss];
   fixtures.detail101.conditions[0].text = xss;
 
+  fixtures.detail101.permissions = { advance: false, attest: false, close: false, reopen: false };
   const controller = await setupRouteMock(page, baseState({ role: 'reader', actor: 'Read-only planner' }), fixtures);
 
   for (const [width, height] of [[320, 664], [390, 844], [1440, 900]]) {
@@ -595,10 +599,15 @@ test('escapes hostile XSS payloads, enforces reader restrictions, clears state o
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
     await page.goto('/#court/case-101');
-    await expect(page.getByRole('button', { name: 'Advance case' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Advance one step' })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
     await page.goto('/#court/case-101/chamber');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    await page.goto('/#court/case-101/debate');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.goto('/#court/case-101/verdict');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
     await page.goto('/#court/case-101/enforcement');

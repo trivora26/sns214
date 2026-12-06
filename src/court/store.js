@@ -81,9 +81,14 @@ export async function createCase(client, actor, title, brief, parentId = null) {
 }
 
 export async function listCases(client, query) {
-  return (await client.query(`SELECT c.id, c.title, c.status, v.payload->>'decision' AS decision,
+  return (await client.query(`SELECT c.id, c.title, c.status, c.parent_case_id AS "parentCaseId", v.payload->>'decision' AS decision, v.payload->>'gate' AS gate,
     (v.payload->>'score')::numeric::float8 AS score, c.created_at AS "createdAt", c.updated_at AS "updatedAt",
-    EXISTS (SELECT FROM ${recordTable} m WHERE m.case_id = c.id AND m.kind = 'audit' AND m.payload->>'action' = 'missing') AS degraded,
+    COALESCE(v.simulated, false) AS simulated,
+    EXISTS (SELECT FROM ${recordTable} m WHERE m.case_id = c.id AND m.kind = 'audit' AND m.payload->>'action' = 'missing'
+      AND NOT EXISTS (SELECT FROM ${recordTable} r WHERE r.case_id = c.id AND r.kind = m.payload->>'task'
+        AND r.actor = m.payload->>'actor' AND r.round = COALESCE((m.payload->>'round')::int, 0))) AS degraded,
+    (SELECT count(*)::integer FROM ${recordTable} x WHERE x.case_id = c.id AND x.kind IN ('submission','assessment','audit','verdict')
+      AND jsonb_path_exists(x.payload, '$.risks[*] ? (@.severity == "critical")')) AS "criticalRisks",
     (SELECT count(*)::integer FROM ${recordTable} cond WHERE cond.case_id = c.id AND cond.kind = 'condition'
       AND NOT EXISTS (SELECT FROM ${recordTable} e WHERE e.case_id = c.id AND e.kind = 'test_evidence'
         AND e.payload->>'conditionId' = cond.payload->>'id' AND e.payload->>'kindKey' = cond.payload->>'kindKey'
@@ -92,6 +97,34 @@ export async function listCases(client, query) {
     WHERE $1 = '' OR strpos(lower(c.title), lower($1)) > 0 OR strpos(c.status, lower($1)) > 0
       OR strpos(lower(v.payload->>'decision'), lower($1)) > 0
     ORDER BY c.updated_at DESC, c.id`, [query])).rows;
+}
+
+// Proposals in this department that have not been approved. The lock makes two
+// simultaneous registrations take turns.
+export async function unapproved(client, actor) {
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['court', actor.workspace, actor.department])]);
+  return (await client.query(`SELECT c.id, c.title, c.brief FROM ${cases} c
+    LEFT JOIN ${recordTable} v ON v.case_id = c.id AND v.kind = 'verdict'
+    WHERE COALESCE(v.payload->>'decision', '') NOT IN ('APPROVED', 'APPROVED_WITH_CONDITIONS')
+    ORDER BY c.created_at DESC`)).rows;
+}
+
+// The case and its ancestors, nearest first. RLS keeps the walk inside one department.
+export async function lineage(client, row) {
+  const chain = [row];
+  while (chain.at(-1).parentCaseId && chain.length <= 20) chain.push(await getCase(client, chain.at(-1).parentCaseId));
+  return chain;
+}
+
+export async function children(client, id) {
+  return (await client.query(`SELECT id, title, status FROM ${cases} WHERE parent_case_id = $1 ORDER BY created_at, id`, [id])).rows;
+}
+
+// Model calls this department has started in the last day, across every server.
+export async function dailyCalls(client) {
+  const { rows: [row] } = await client.query(`SELECT count(*)::integer AS calls FROM ${recordTable}
+    WHERE kind = 'invocation' AND payload->>'phase' = 'start' AND NOT simulated AND created_at > clock_timestamp() - interval '24 hours'`);
+  return row.calls;
 }
 
 export async function claim(client, row, lease) {
@@ -119,20 +152,15 @@ export async function vaultState(client, actor, write = false) {
   return row?.state ?? empty();
 }
 
-export async function ingestDecision(client, actor, court, verdict, simulated) {
+// Written once, labelled as model-generated, and never editable afterwards.
+export async function ingestRecord(client, actor, court, record) {
   const state = await vaultState(client, actor, true);
-  const title = court.title.slice(0, 92).toWellFormed();
   const result = ingest(state, actor, {
-    title: `${title} · Court ${court.id}`, kind: 'decision', project: 'NEXUS COURT',
-    origin: simulated ? 'NEXUS COURT · simulated' : 'NEXUS COURT',
-    text: [
-      `${simulated ? 'Simulated decision' : 'Decision'} for ${court.title}: ${verdict.decision} (${verdict.score}/100).`,
-      `Objective: ${court.brief.objective}`, `Gate: ${verdict.gate}`,
-      ...verdict.approvedArguments, ...verdict.rejectedArguments,
-      ...verdict.conditions.map(({ text, verification }) => `Condition: ${text} Required evidence: ${verification}.`),
-    ].join('\n'),
-    dependencies: court.brief.sourceIds.filter((id) => state.sources.some((source) => source.id === id && source.current)),
+    title: record.title, kind: 'decision', project: 'NEXUS COURT', origin: record.origin, text: record.text,
+    dependencies: court.brief.sourceIds.filter((id) => state.sources.some((source) => source.id === id && source.current)).slice(0, 12),
   });
+  Object.assign(result.source, { generated: 'court', court: record.court });
+  result.source.versions.at(-1).generated = 'court';
   // Ingest only appends a new source. Existing disclosures retain their pinned versions.
   await client.query(`UPDATE ${schema}.vaults SET state = $3 WHERE organization = $1 AND department = $2`,
     [actor.workspace, actor.department, state]);

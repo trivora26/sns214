@@ -24,6 +24,17 @@ function compact(value) {
   return value;
 }
 
+// For small context windows: source and brief evidence stays, each opinion keeps its
+// stance, first argument and every risk. The verdict rule still reads the full records.
+function digest(context) {
+  return compact({ ...context, excerptsTruncated: true,
+    ...(context.evidence && { evidence: context.evidence.filter((item) => !item.actor)
+      .map(({ id, classification, quote, text }) => ({ id, classification, ...(quote ? { quote } : { text }) })) }),
+    ...(context.submissions && { submissions: context.submissions.map(({ actor, position, recommendation, arguments: claims, risks }) =>
+      ({ actor, position, recommendation, arguments: claims?.slice(0, 1), risks })) }),
+  });
+}
+
 const modelKey = (model) => `${model.provider}/${model.id}`;
 const rateRemaining = (model, windows, now) => {
   const current = windows.get(model.provider);
@@ -46,9 +57,9 @@ function withTimeout(call) {
   ]).catch(() => ({ outcome: 'provider_error' })).finally(() => clearTimeout(timer));
 }
 
-export function createCourtRouter({ env, adaption, allowOllama, request = fetch, reserveHosted, budget = processBudget }) {
+export function createCourtRouter({ env, adaption, groq, allowOllama, request = fetch, reserveHosted, budget = processBudget }) {
   const simulated = env.NODE_ENV === 'test' && env.COURT_SIMULATED === 'true';
-  const models = registry({ env, adaption, allowOllama, simulated });
+  const models = registry({ env, adaption, allowOllama, simulated, groq });
   const limit = Number(env.COURT_HOURLY_LIMIT?.trim() || defaultHourly);
   const hourly = Number.isSafeInteger(limit) && limit >= 0 ? limit : defaultHourly;
   const states = budget.models;
@@ -83,6 +94,11 @@ export function createCourtRouter({ env, adaption, allowOllama, request = fetch,
     const failures = outcome === 'success' ? 0 : (before?.failures ?? 0) + 1;
     states.set(key, { failures, latency: before ? (before.latency + duration) / 2 : duration,
       opensUntil: failures >= circuitThreshold ? Date.now() + windowMs : 0 });
+    // Groq limits each model separately: rest the one that refused for as long as it asks.
+    if (model.provider === 'groq' && outcome === 'rate_limit') {
+      states.get(key).opensUntil = Date.now() + Math.min(Math.max(rate?.retryMs ?? 20_000, 1000), windowMs);
+      states.get(key).limited = true;
+    }
     if (model.provider === 'adaption' && (rate?.remaining !== undefined || outcome === 'rate_limit')) {
       const previous = windows.get(model.provider);
       const available = outcome === 'rate_limit' ? 0 : rate.remaining;
@@ -122,12 +138,13 @@ export function createCourtRouter({ env, adaption, allowOllama, request = fetch,
       const metadata = { provider: model.provider, model: model.id, task: task.kind, actor: task.actor,
         round: task.round ?? 0, start: new Date(now).toISOString(), retries, fallback };
       reserved = await runtime.reserve(metadata, simulated);
+      if (reserved === false) return 'daily_limit';
       if (!reserved) return 'case_limit';
       const input = dataInput(context);
       const instructions = instruction(task, schema, correction);
       const result = await withTimeout(async (signal) => simulated
         ? { text: JSON.stringify(simulate(task, context)) }
-        : invokeProvider(model, { adaption, request, instructions, input, signal }));
+        : invokeProvider(model, { adaption, groq, request, instructions, input, signal }));
       const output = parseOutput(result.text, schema);
       const duration = Date.now() - now;
       const outcome = result.outcome ?? (output ? 'success' : 'invalid_output');
@@ -159,15 +176,25 @@ export function createCourtRouter({ env, adaption, allowOllama, request = fetch,
       const first = !attempted.size;
       const candidates = choices(task.actor, judgeModels?.excluded() ?? new Set(),
         first ? judgeModels?.preferred : firstProvider, first).filter((entry) => !attempted.has(modelKey(entry)));
-      if (!candidates.length) break;
+      if (!candidates.length) {
+        // A closed rate window is a reason to wait, never a missing opinion.
+        if (!attempted.size && models.some((model) => rateRemaining(model, windows, Date.now()) <= 0
+          || (states.get(modelKey(model))?.limited && states.get(modelKey(model)).opensUntil > Date.now()))) return 'rate_limit';
+        break;
+      }
       let packet = context;
       let model = candidates.find((entry) => fullSize <= entry.contextLimit);
       if (!model) {
         shorter ??= { ...compact(context), excerptsTruncated: true };
-        const shortSize = size(shorter);
+        let shortSize = size(shorter);
         model = candidates.find((entry) => shortSize <= entry.contextLimit);
-        if (!model) return 'context_limit';
         packet = shorter;
+        if (!model) {
+          packet = digest(context);
+          shortSize = size(packet);
+          model = candidates.find((entry) => shortSize <= entry.contextLimit);
+          if (!model) return 'context_limit';
+        }
       }
       attempted.add(modelKey(model));
       judgeModels?.claim(modelKey(model));
@@ -179,8 +206,10 @@ export function createCourtRouter({ env, adaption, allowOllama, request = fetch,
           retriesRemaining -= 1;
           await delay(80 * 2 ** (retryLimit - retriesRemaining - 1));
         }
+        // The first call always runs; later ones only inside the step's time allowance.
+        if ((attempted.size > 1 || retries > 0) && Date.now() > (runtime.deadline ?? Infinity)) return 'step_timeout';
         const outcome = await attempt(model, task, packet, schema, runtime, { retries, fallback: !first, correction });
-        if (['success', 'busy', 'hourly_limit', 'case_limit'].includes(outcome)) return outcome;
+        if (['success', 'busy', 'hourly_limit', 'case_limit', 'daily_limit'].includes(outcome)) return outcome;
         lastOutcome = outcome;
         if (outcome === 'invalid_output' && !correctionUsed && retries < retryLimit) {
           correctionUsed = true;

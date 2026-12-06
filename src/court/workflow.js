@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Problem } from '../domain.js';
-import { append, claim, getCase, ingestDecision, records, setStatus } from './store.js';
+import { append, claim, dailyCalls, getCase, ingestRecord, records, setStatus } from './store.js';
+import { courtRecord } from './memory.js';
+import { looksLikeInstruction, securityReviewState } from './guard.js';
 import { classifyArguments } from './evidence.js';
 import { candidates, debaters, judges } from './roles.js';
 import { positions } from './schema.js';
@@ -11,23 +13,47 @@ const select = (entries, kind) => entries.filter((entry) => entry.kind === kind)
 export const payloads = (entries, kind) => select(entries, kind).map(({ payload }) => payload);
 const taskKey = ({ kind, actor, round = 0 }) => `${kind}:${actor}:${round}`;
 const terminal = new Set(['closed', 'incomplete']);
-const pauses = new Set(['busy', 'hourly_limit', 'hosted_busy', 'hosted_limit']);
+// Outcomes that say "not now". The task stays open and a later step repeats it.
+const pauses = new Set(['busy', 'hourly_limit', 'hosted_busy', 'hosted_limit', 'rate_limit', 'step_timeout', 'daily_limit']);
+export const maxRetries = 3;
+const stageKinds = { analysis: ['submission'], cross_examination: ['challenge', 'response'], deliberation: ['assessment'] };
 const opening = debaters.map((actor) => ({ kind: 'submission', actor }));
 const panel = judges.map((actor) => ({ kind: 'assessment', actor }));
 
-export function missingActors(entries) {
-  return [...new Set(payloads(entries, 'audit').filter(({ action }) => action === 'missing').map(({ actor }) => actor))];
+const audits = (entries, action) => payloads(entries, 'audit').filter((item) => item.action === action);
+export const retryCount = (entries) => audits(entries, 'retry').length;
+
+// A task is missing while it has a recorded failure and no recorded result.
+export function missingTasks(entries) {
+  const done = new Set(entries.map(({ key }) => key));
+  return [...new Map(audits(entries, 'missing')
+    .filter(({ task, actor, round = 0 }) => !done.has(taskKey({ kind: task, actor, round })))
+    .map(({ task, actor, round = 0, reason }) => [taskKey({ kind: task, actor, round }), { task, actor, round, reason }])).values()];
+}
+export const missingActors = (entries) => [...new Set(missingTasks(entries).map(({ actor }) => actor))];
+
+// Everyone who wrote a brief in this case's line. None of them may attest, resolve or close.
+export const proposersOf = (row, entries) => [...new Set([...(audits(entries, 'lineage')[0]?.proposers ?? []), row.createdBy])];
+
+export function inheritedRisks(entries) {
+  const resolved = new Map(audits(entries, 'risk_resolution').map((item) => [item.riskId, item]));
+  return audits(entries, 'inherited_risk').map(({ action: _action, ...risk }) => ({ ...risk, resolution: resolved.get(risk.riskId) ?? null }));
 }
 
 export function publicCase(row, entries = []) {
   const verdict = payloads(entries, 'verdict')[0];
   const { leaseId: _leaseId, leaseUntil: _leaseUntil, ...visible } = row;
   return { ...visible, decision: verdict?.decision ?? null, score: verdict?.score ?? null, degraded: missingActors(entries).length > 0,
-    pendingConditions: currentConditions(entries, row.createdBy).filter(({ status }) => status === 'PENDING').length };
+    pendingConditions: currentConditions(entries, proposersOf(row, entries)).filter(({ status }) => status === 'PENDING').length };
 }
 
 const output = (entries, kind) => select(entries, kind).map(({ payload, simulated }) => ({ ...payload, simulated }));
 const starts = (entries) => payloads(entries, 'invocation').filter(({ phase }) => phase === 'start');
+// A call the provider turned away for rate did no work, so it does not use up the case's budget.
+function spent(entries) {
+  const refused = new Set(payloads(entries, 'invocation').filter(({ outcome }) => outcome === 'rate_limit').map(({ id }) => id));
+  return starts(entries).filter(({ id }) => !refused.has(id));
+}
 
 export function invocations(entries) {
   const results = new Map(payloads(entries, 'invocation').filter(({ phase }) => phase === 'result').map((item) => [item.id, item]));
@@ -37,8 +63,8 @@ export function invocations(entries) {
   });
 }
 
-export function currentConditions(entries, creator) {
-  return conditionsWithStatus(payloads(entries, 'condition'), payloads(entries, 'test_evidence'), creator)
+export function currentConditions(entries, proposers) {
+  return conditionsWithStatus(payloads(entries, 'condition'), payloads(entries, 'test_evidence'), proposers)
     .map((condition) => ({ ...condition, simulated: select(entries, 'condition').find(({ payload }) => payload.id === condition.id).simulated }));
 }
 
@@ -48,20 +74,26 @@ export function detail(row, entries) {
     .map(({ task, actor, round, provider, model }) => [taskKey({ kind: task, actor, round }), { provider, id: model }]));
   const opinions = (kind) => select(entries, kind).map(({ payload, key, simulated }) =>
     ({ ...payload, model: modelByTask.get(key), simulated }));
+  const memory = [...audits(entries, 'verdict_ingested'), ...audits(entries, 'verdict_vault_full')].at(0);
   return {
     case: publicCase(row, entries),
     submissions: opinions('submission'), challenges: opinions('challenge'), responses: opinions('response'),
     evidence: output(entries, 'evidence'), assessments: output(entries, 'assessment'), verdict: output(entries, 'verdict')[0] ?? null,
-    conditions: currentConditions(entries, row.createdBy), tasks: output(entries, 'task'),
+    conditions: currentConditions(entries, proposersOf(row, entries)), tasks: output(entries, 'task'),
     inspections: output(entries, 'inspection').map((inspection) => ({ ...inspection, model: null })),
-    invocations: invoked, audit: output(entries, 'audit').filter(({ action }) => !action.startsWith('step_')),
-    missing: missingActors(entries),
+    invocations: invoked, audit: select(entries, 'audit').filter(({ payload }) => !payload.action.startsWith('step_'))
+      .map(({ payload, simulated, createdAt }) => ({ ...payload, simulated, at: createdAt })),
+    missing: missingActors(entries), missingTasks: missingTasks(entries),
+    inheritedRisks: inheritedRisks(entries),
+    memory: memory ? { sourceId: memory.vaultSourceId, failed: !memory.vaultSourceId } : null,
+    closure: audits(entries, 'closed_by')[0] ?? null,
   };
 }
 
 function complete(entries, task) {
   const key = taskKey(task);
-  return entries.some((entry) => entry.key === key || entry.key === `missing:${key}`);
+  const failed = `missing:${key}:${retryCount(entries)}`;
+  return entries.some((entry) => entry.key === key || entry.key === failed);
 }
 
 function exchanges(entries) {
@@ -105,12 +137,16 @@ function plan(row, entries) {
 }
 
 function contextFor(row, entries, task) {
+  const inherited = inheritedRisks(entries);
   return {
     brief: { title: row.title, ...row.brief },
-    evidence: payloads(entries, 'evidence'),
+    // Withheld text stays in the record for people and never reaches a model.
+    evidence: payloads(entries, 'evidence').map(({ withheldQuote: _quote, withheldTitle: _title, ...item }) => item),
+    ...(inherited.length && { inheritedRisks: inherited.map(({ severity, category, text, resolution }) =>
+      ({ severity, category, text, resolution: resolution?.summary ?? 'unresolved' })) }),
     ...(task.kind !== 'submission' && { submissions: payloads(entries, 'submission') }),
     ...(['response', 'assessment'].includes(task.kind) && { challenges: payloads(entries, 'challenge') }),
-    ...(task.kind === 'assessment' && { responses: payloads(entries, 'response'), missing: missingActors(entries) }),
+    ...(task.kind === 'assessment' && { responses: payloads(entries, 'response') }),
   };
 }
 
@@ -128,28 +164,60 @@ function judgeAssignments(router, entries) {
   return prior;
 }
 
+// Everything in the case that addressed reviewers or models.
+function flaggedInputs(row, entries) {
+  const sources = payloads(entries, 'evidence').filter((item) => item.flaggedSource || item.classification === 'suspected_instruction')
+    .map((item) => `source "${item.title.slice(0, 80).toWellFormed()}"`);
+  const brief = Object.entries({ title: row.title, ...row.brief }).filter(([name, value]) => name !== 'sourceIds' && looksLikeInstruction([value].flat().join(' ')))
+    .map(([name]) => `the brief field "${name}"`);
+  return [...new Set([...brief, ...sources])].slice(0, 6);
+}
+
+// A full vault must not leave the case stuck: record the gap so it can be retried.
+export async function writeMemory(client, row, entries, actor, closure) {
+  const [verdictEntry] = select(entries, 'verdict');
+  const record = courtRecord({ row, verdict: verdictEntry.payload, assessments: payloads(entries, 'assessment'),
+    evidence: payloads(entries, 'evidence'), conditions: currentConditions(entries, proposersOf(row, entries)), closure,
+    simulated: verdictEntry.simulated });
+  let vaultSourceId = null;
+  try {
+    vaultSourceId = await ingestRecord(client, actor, row, record);
+  } catch (error) {
+    if (error?.status !== 409) throw error;
+  }
+  const action = vaultSourceId ? 'verdict_ingested' : 'verdict_vault_full';
+  const attempt = audits(entries, 'verdict_vault_full').length;
+  await append(client, row, 'audit', `${action}:${attempt}`, { action, vaultSourceId }, { simulated: verdictEntry.simulated });
+  return vaultSourceId;
+}
+
 async function appendVerdict(client, row, entries, actor, router) {
   const assessments = payloads(entries, 'assessment');
   const opinions = payloads(entries, 'submission');
   const security = opinions.find((opinion) => opinion.actor === 'security_officer');
-  const verdict = aggregate(assessments, security?.risks ?? [], row.brief,
-    { securityReviewed: Boolean(security), positions: opinions.length });
+  const subject = [row.title, row.brief.description, row.brief.objective, row.brief.expectedOutcome, ...[row.brief.constraints].flat(),
+    row.brief.newEvidence ?? '', ...payloads(entries, 'evidence').map(({ title }) => title ?? '')].join(' ');
+  const review = securityReviewState(security, subject);
+  const debateRisks = opinions.flatMap((opinion) => opinion.risks.map((risk) => ({ ...risk, actor: opinion.actor })));
+  const verdict = aggregate(assessments, debateRisks, row.brief, {
+    securityReviewed: review !== 'missing', securityInsufficient: review === 'insufficient', positions: opinions.length,
+    flagged: flaggedInputs(row, entries),
+    inheritedRisks: inheritedRisks(entries).filter(({ resolution }) => !resolution)
+      .map(({ riskId, text, severity, category, actor: raisedBy, fromCaseId }) => ({ riskId, text, severity, category, actor: raisedBy, fromCaseId })),
+  });
   if (!verdict) return 'incomplete';
   const simulated = entries.some((entry) => entry.simulated);
-  // A full vault must not leave the case stuck: publish the verdict and record the gap.
-  let vaultSourceId = null;
-  try {
-    vaultSourceId = await ingestDecision(client, actor, row, verdict, simulated);
-  } catch (error) {
-    if (error?.status !== 409) throw error;
-  }
-  await append(client, row, 'verdict', 'court', verdict, { simulated });
-  await append(client, row, 'audit', 'verdict_ingested', { action: vaultSourceId ? 'verdict_ingested' : 'verdict_vault_full', vaultSourceId }, { simulated });
+  await append(client, row, 'verdict', 'court', { ...verdict, securityReview: review }, { simulated });
   for (const condition of verdict.conditions) {
     await append(client, row, 'condition', condition.id, { ...condition, kindKey: kindKey(condition.verification) }, { simulated });
   }
-  if (!accepted(verdict)) return 'closed';
-  await writeInspections(client, row, await records(client, row.id), actor, router);
+  const written = await records(client, row.id);
+  // Refusals enter memory at once. An approval waits for an independent reviewer to close it.
+  if (!accepted(verdict)) {
+    await writeMemory(client, row, written, actor);
+    return 'closed';
+  }
+  await writeInspections(client, row, written, actor, router);
   return 'enforcement';
 }
 
@@ -165,7 +233,7 @@ export async function writeInspections(client, row, entries, actor, router) {
   const round = Math.max(0, ...select(entries, 'inspection').map((record) => record.round)) + 1;
   const verdict = verdictEntry.payload;
   const inspections = inspect({ row, actor, verdict, tasks: [...planTasks(verdict), ...payloads(entries, 'task')],
-    conditions: currentConditions(entries, row.createdBy), invoked: starts(entries), router });
+    conditions: currentConditions(entries, proposersOf(row, entries)), invoked: starts(entries), router });
   const previous = select(entries, 'inspection').filter((entry) => entry.round === round - 1);
   const changed = inspections.some(({ actor: inspector, decision }) =>
     !previous.some((entry) => entry.actor === inspector && entry.payload.decision === decision));
@@ -175,12 +243,48 @@ export async function writeInspections(client, row, entries, actor, router) {
   return inspections.map((inspection) => ({ ...inspection, simulated: verdictEntry.simulated, model: null }));
 }
 
-function result(status, entries, ran = []) {
-  return { status, ran, missing: missingActors(entries), done: terminal.has(status) };
+// Closing is a human act by a reviewer outside the proposal's line. Tasks, the
+// memory record and the status change commit together.
+export async function closeCase(client, row, actor, summary, router) {
+  const entries = await records(client, row.id);
+  const inspections = await writeInspections(client, row, entries, actor, router);
+  const stopped = inspections.filter(({ decision }) => decision === 'STOP');
+  if (stopped.length) throw new Problem(409, stopped.map(({ reason }) => reason).join(' '));
+  const [verdict] = select(entries, 'verdict');
+  for (const { key, ...task } of planTasks(verdict.payload)) {
+    await append(client, row, 'task', key, { id: randomUUID(), ...task }, { simulated: verdict.simulated });
+  }
+  const closure = { action: 'closed_by', reviewer: actor.id, summary };
+  await append(client, row, 'audit', 'closed_by', closure, { simulated: verdict.simulated });
+  await writeMemory(client, row, await records(client, row.id), actor, closure);
+  await setStatus(client, row, 'closed');
 }
 
-async function finishStep(client, row, entries, status, key, ran) {
-  const response = result(status, entries, ran);
+// Only failed model tasks run again. Everything already recorded stays.
+export async function retryCase(client, row, actor) {
+  const entries = await records(client, row.id);
+  if (row.status !== 'incomplete' || select(entries, 'verdict').length) throw new Problem(409, 'Only an incomplete case can be retried.');
+  const attempt = retryCount(entries);
+  if (attempt >= maxRetries) throw new Problem(409, `This case was already retried ${maxRetries} times. Register a new case.`);
+  if (spent(entries).length >= caseCallLimit) throw new Problem(409, 'This case used its model call budget. Register a new case.');
+  const stage = audits(entries, 'stage_incomplete').at(-1)?.stage ?? 'analysis';
+  await append(client, row, 'audit', `retry:${attempt}`, { action: 'retry', actor: actor.id, stage });
+  await setStatus(client, row, stage);
+  return stage;
+}
+
+function result(status, entries, ran = [], paused) {
+  return { status, ran, missing: missingActors(entries), done: terminal.has(status), ...(paused && { paused }) };
+}
+
+async function finishStep(client, row, entries, next, key, ran, paused) {
+  let status = next;
+  // A stage with a failed model task never moves on to a verdict.
+  if (status !== row.status && missingTasks(entries).some(({ task }) => stageKinds[row.status]?.includes(task))) {
+    status = 'incomplete';
+    await append(client, row, 'audit', `stage-incomplete:${row.status}:${retryCount(entries)}`, { action: 'stage_incomplete', stage: row.status });
+  }
+  const response = result(status, entries, ran, paused);
   await setStatus(client, row, status);
   if (key) await append(client, row, 'audit', key, { action: 'step_receipt', response });
   return response;
@@ -201,27 +305,16 @@ async function localStep(client, row, entries, actor, router, key) {
     return finishStep(client, row, entries, next, key, []);
   }
   if (status === 'enforcement') {
-    // Evaluate again after new evidence or a provider configuration change.
+    // Evaluate again after new evidence or a provider configuration change. Only a reviewer closes.
     const inspections = await writeInspections(client, row, entries, actor, router);
-    const next = inspections.some(({ decision }) => decision === 'STOP') ? status : 'closed';
-    if (next === 'closed') {
-      const verdict = select(entries, 'verdict')[0];
-      for (const { key: scopeKey, ...task } of planTasks(verdict.payload)) {
-        await append(client, row, 'task', scopeKey, { id: randomUUID(), ...task }, { simulated: verdict.simulated });
-      }
-    }
-    return finishStep(client, row, entries, next, key, inspections.map(({ actor: inspector }) => inspector));
+    return finishStep(client, row, entries, status, key, inspections.map(({ actor: inspector }) => inspector));
   }
-  const next = status === 'deliberation' && !judges.every((judge) =>
-    entries.some(({ kind, actor: owner }) => kind === 'assessment' && owner === judge)) ? 'incomplete' : plan(row, entries).next;
-  return finishStep(client, row, entries, next, key, []);
+  return finishStep(client, row, entries, plan(row, entries).next, key, []);
 }
 
 async function completeModelStep(client, row, entries, step, requestKey) {
   const pending = plan(row, entries);
-  let status = pending.tasks.length ? row.status : pending.next;
-  if (status === 'verdict' && !judges.every((judge) =>
-    entries.some((record) => record.kind === 'assessment' && record.actor === judge))) status = 'incomplete';
+  const status = pending.tasks.length ? row.status : pending.next;
   await append(client, row, 'audit', `step-close:${step.id}`, { action: 'step_completed', planId: step.id });
   const response = await finishStep(client, row, entries, status, step.requestKey, step.tasks.map(({ actor }) => actor));
   if (requestKey && requestKey !== step.requestKey) {
@@ -230,7 +323,7 @@ async function completeModelStep(client, row, entries, step, requestKey) {
   return response;
 }
 
-export async function advance(store, router, actor, id, requestKey) {
+export async function advance(store, router, actor, id, requestKey, { verify, dailyLimit = 600, stepMs = 100_000 } = {}) {
   const lease = randomUUID();
   const key = requestKey && `advance:${requestKey}`;
   const start = await store.run(actor, async (client) => {
@@ -239,9 +332,9 @@ export async function advance(store, router, actor, id, requestKey) {
     const receipt = key && entries.find((entry) => entry.key === `audit:${key}:0`);
     if (receipt) return { response: receipt.payload.response };
     if (terminal.has(row.status) || (row.leaseId && row.leaseUntil > new Date())) return { response: result(row.status, entries) };
-    const audits = payloads(entries, 'audit');
-    const latest = audits.findLast(({ action }) => action === 'step_plan');
-    const open = latest && !audits.some(({ action, planId }) => action === 'step_completed' && planId === latest.id);
+    const history = payloads(entries, 'audit');
+    const latest = history.findLast(({ action }) => action === 'step_plan');
+    const open = latest && !history.some(({ action, planId }) => action === 'step_completed' && planId === latest.id);
     const step = open ? latest : { action: 'step_plan', id: lease, requestKey: key, tasks: plan(row, entries).tasks };
     if (!step.tasks.length) return { response: await localStep(client, row, entries, actor, router, key) };
     const tasks = step.tasks.filter((task) => !complete(entries, task));
@@ -257,24 +350,34 @@ export async function advance(store, router, actor, id, requestKey) {
     if (row.leaseId !== lease) throw new Problem(409, 'This Court step was replaced. Reload the current case.');
     return fn(client, row);
   });
+  const deadline = Date.now() + stepMs;
   const assignments = start.row.status === 'deliberation' ? judgeAssignments(router, start.entries) : new Map();
   const settled = await Promise.allSettled(start.tasks.map(async (task) => {
     const runtime = {
-      reserve: (metadata, simulated) => withLease(async (client, row) => {
-        const entries = await records(client, row.id);
-        const limit = task.kind === 'assessment' ? caseCallLimit : caseCallLimit - judgeCallReserve;
-        if (starts(entries).length >= limit) return undefined;
-        const invocation = randomUUID();
-        await append(client, row, 'invocation', `${invocation}:start`, { id: invocation, phase: 'start', ...metadata }, { simulated });
-        return invocation;
-      }),
-      finish: (invocation, metadata, output, simulated) => withLease(async (client, row) => {
-        await append(client, row, 'invocation', `${invocation}:result`, { id: invocation, phase: 'result', ...metadata }, { simulated });
-        if (output) {
-          const payload = task.kind === 'assessment' ? { ...output, model: { provider: metadata.provider, id: metadata.model } } : output;
-          await append(client, row, task.kind, task.actor, payload, { round: task.round, simulated });
-        }
-      }),
+      deadline,
+      // A session that ended stops further calls and keeps late output out of the record.
+      reserve: async (metadata, simulated) => {
+        await verify?.();
+        return withLease(async (client, row) => {
+          const entries = await records(client, row.id);
+          const limit = task.kind === 'assessment' ? caseCallLimit : caseCallLimit - judgeCallReserve;
+          if (spent(entries).length >= limit) return undefined;
+          if (!simulated && await dailyCalls(client) >= dailyLimit) return false;
+          const invocation = randomUUID();
+          await append(client, row, 'invocation', `${invocation}:start`, { id: invocation, phase: 'start', ...metadata }, { simulated });
+          return invocation;
+        });
+      },
+      finish: async (invocation, metadata, output, simulated) => {
+        await verify?.();
+        return withLease(async (client, row) => {
+          await append(client, row, 'invocation', `${invocation}:result`, { id: invocation, phase: 'result', ...metadata }, { simulated });
+          if (output) {
+            const payload = task.kind === 'assessment' ? { ...output, model: { provider: metadata.provider, id: metadata.model } } : output;
+            await append(client, row, task.kind, task.actor, payload, { round: task.round, simulated });
+          }
+        });
+      },
     };
     const judgeModels = task.kind === 'assessment' ? {
       preferred: assignments.get(task.actor),
@@ -283,10 +386,12 @@ export async function advance(store, router, actor, id, requestKey) {
     } : undefined;
     const outcome = await router.run(task, contextFor(start.row, start.entries, task), runtime, judgeModels);
     if (outcome !== 'success' && !pauses.has(outcome)) {
-      await withLease((client, row) => append(client, row, 'audit', `missing:${taskKey(task)}`,
-        { action: 'missing', actor: task.actor, task: task.kind, reason: outcome }, {
-          key: `missing:${taskKey(task)}`, simulated: router.list().simulated,
-        }));
+      await withLease(async (client, row) => {
+        const attempt = retryCount(await records(client, row.id));
+        const missing = `missing:${taskKey(task)}:${attempt}`;
+        await append(client, row, 'audit', missing, { action: 'missing', actor: task.actor, task: task.kind, round: task.round ?? 0, reason: outcome },
+          { key: missing, simulated: router.list().simulated });
+      });
     }
     return outcome;
   }));
@@ -297,10 +402,11 @@ export async function advance(store, router, actor, id, requestKey) {
       await setStatus(client, row, row.status);
       return { failure: failure.reason };
     }
+    const paused = settled.map(({ value }) => value).find((outcome) => pauses.has(outcome));
     const ran = start.tasks.filter((task, index) => !pauses.has(settled[index].value)).map(({ actor: role }) => role);
     const response = start.step.tasks.every((task) => complete(entries, task))
       ? await completeModelStep(client, row, entries, start.step, key)
-      : await finishStep(client, row, entries, row.status, undefined, ran);
+      : await finishStep(client, row, entries, row.status, undefined, ran, paused);
     return { response };
   }).then(({ failure: error, response }) => {
     if (error) throw error;

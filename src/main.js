@@ -688,7 +688,7 @@ function library(decisions = false) {
       return `<article class="source-row record-card" data-row data-q="${esc(item.title.toLowerCase())}" data-kind="${esc(item.kind)}" data-project="${esc(item.project ?? '')}" data-status="${esc(statusValue)}">
         <div class="source-body">
           <h2><button type="button" class="record-open" data-action="record:${esc(item.id)}"${item.id === reading.id ? ' aria-current="true"' : ''}>${esc(item.title)}</button></h2>
-          <p class="meta">${esc(cap(item.kind))} · ${esc(item.project || 'No project')} · ${plural(item.versions.length, 'version')} · Added ${time(first?.at)} by ${esc(first?.by ?? 'Unknown')}</p>
+          <p class="meta">${item.generated === 'court' ? 'Court record, model-generated · ' : ''}${esc(cap(item.kind))} · ${esc(item.project || 'No project')} · ${plural(item.versions.length, 'version')} · Added ${time(first?.at)} by ${esc(first?.by ?? 'Unknown')}</p>
           <p class="meta">Depends on ${item.dependencies.length} · Used by ${usedBy}</p>
           <div class="row-actions">${status(statusValue)}${state.prism ? tag(`Private to ${deptName(state.department)}`, 'lock') : ''}</div>
         </div>
@@ -710,7 +710,9 @@ function citationItem(entry) {
   const released = entry.scope === 'released';
   const kind = entry.kind && !released ? `<p class="meta">${esc(cap(entry.kind))}</p>` : '';
   const action = released ? `package:${entry.sourceId}` : `evidence:${entry.sourceId}:${entry.versionId}:${entry.start ?? ''}:${entry.end ?? ''}`;
-  return `<article class="citation">${kind}<div class="row-actions">${released ? tag('Approved disclosure', 'share-2') : entry.number ? tag(`${entry.id ? `[${entry.id}] ` : ''}v${entry.number}`) : ''}${entry.underReview ? status('review required') : ''}${entry.current === false ? status(entry.versionStatus) : ''}</div>
+  const ruling = entry.generated === 'court'
+    ? `<p class="meta">Court record · written by AI roles, not independently verified${entry.court?.simulated ? ' · simulated' : ''}${state.court?.available && entry.court?.caseId ? ` · <a href="#court/${encodeURIComponent(entry.court?.caseId ?? '')}/verdict">${esc(cap(String(entry.court?.decision ?? '').toLowerCase().replace(/_/g, ' ')))}: open case</a>` : ''}</p>` : '';
+  return `<article class="citation">${kind}${ruling}<div class="row-actions">${released ? tag('Approved disclosure', 'share-2') : entry.number ? tag(`${entry.id ? `[${entry.id}] ` : ''}v${entry.number}`) : ''}${entry.underReview ? status('review required') : ''}${entry.current === false ? status(entry.versionStatus) : ''}</div>
   <blockquote>${esc(entry.quote)}</blockquote>${button(entry.title, action, 'book-open', 'quiet')}</article>`;
 }
 
@@ -751,12 +753,12 @@ function adaptionOutcome(adaption, citations = []) {
     invalid_output: 'The provider output failed validation.',
   };
   return `<div class="adaption-answer">${notice('warning', 'Adaption unavailable',
-    `${reasons[adaption.reason] ?? 'No usable model response was returned.'} The passages below are extractive evidence and were not written by a model.`)}${adaptionTechnical(adaption)}</div>`;
+    `${reasons[adaption.reason] ?? 'No usable model response was returned.'} The passages below are quoted from records; any marked as a Court record were written by AI roles.`)}${adaptionTechnical(adaption)}</div>`;
 }
 
 function adaptionEvidence(citations = []) {
   if (!citations.length) return '';
-  return `<h3>Supporting evidence</h3><p class="hint">Extractive passages from your authorized scope. No model wrote this text.</p><div class="citations">${citations.map(citationItem).join('')}</div>`;
+  return `<h3>Supporting evidence</h3><p class="hint">Extractive passages from your authorized scope. ${citations.some((item) => item.generated) ? 'Passages marked as Court records were written by AI roles.' : 'No model wrote this text.'}</p><div class="citations">${citations.map(citationItem).join('')}</div>`;
 }
 
 function askAnswer() {
@@ -792,6 +794,14 @@ function askAnswer() {
   <h3>What is uncertain</h3><ul>${[...uncertain].map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`;
 }
 
+// Questions the synthetic demo records answer; a click runs the ordinary search.
+function sampleQuestions(scope) {
+  if (!state.prism) return ['What is the current production retry limit?'];
+  if (scope === 'released') return ['What is the BRACKET-12 delivery delay?'];
+  return ['What is the BRACKET-12 delivery delay?', 'What is the BRACKET-12 delivery lead time from purchase order?',
+    'What is the negotiated BRACKET-12 price per unit?', 'How many weeks after the purchase order is the receiving bay booked?'];
+}
+
 function askView() {
   const askScope = !canWrite() || (response && askedReleased) ? 'released' : 'vault';
   return `${heading('Ask Nexus', 'Search recorded sources. Results are quoted evidence you can open.')}
@@ -801,7 +811,9 @@ function askView() {
       ${state.prism ? `<div class="field"><label for="ask-scope">Search scope</label><select id="ask-scope" name="scope"><option value="vault" ${askScope === 'vault' ? 'selected' : ''}>My departmental vault</option><option value="released" ${askScope === 'released' ? 'selected' : ''}>Approved delivery packages</option></select></div><p class="hint">Approved packages cover delivery facts only. Historical versions apply to your vault.</p>` : ''}
       <div class="row-actions ask-controls"><label class="check"><input type="checkbox" name="history"> Include historical versions</label>${state.model ? `<label class="check"><input type="checkbox" name="model"> Use ${esc(state.model)}</label>` : ''}${state.adaption ? `<label class="check"><input type="checkbox" name="adaption"> Explain with Adaption (${esc(state.adaption.model)})</label>` : ''}<button class="button primary">${icon('search')} Search evidence</button></div>${state.adaption ? '<p class="hint">Explain with Adaption sends your question and the matched passages to Adaption, an outside AI service. Use made-up text only.</p>' : ''}
       <p class="meta" role="status" data-busy="Searching evidence…"></p>
-    </form></section>
+    </form>
+    <div class="ask-samples" role="group" aria-label="Sample questions"><p class="meta">Or try a sample question</p>${sampleQuestions(askScope)
+      .map((sample) => `<button type="button" class="button" data-action="sample:${esc(sample)}">${esc(sample)}</button>`).join('')}</div></section>
     ${response
       ? `<section class="panel answer"><h2>${esc(question)}</h2>${askAnswer()}
         <div class="row-actions">${askedReleased ? '' : '<p class="hint">A short follow-up question may also use this one.</p>'}<button class="button quiet" data-action="new-question">Start over</button></div></section>`
@@ -1276,6 +1288,7 @@ function historyDialog(id) {
     ? `<ul class="link-list">${records.map((record) => `<li>${record ? button(record.title, `versions:${record.id}`, kindIcon(record.kind), 'quiet') : '<span class="meta">Unavailable record</span>'}</li>`).join('')}</ul>`
     : '<p class="meta">None recorded.</p>';
   showDialog(item.title, `<div class="row-actions"><p class="meta">${esc(cap(item.kind))} · ${esc(item.project || 'No project')}</p>${status(item.status)}</div>
+    ${item.generated === 'court' ? notice('warning', 'Court record', 'Model-generated and not independently verified. It cannot be edited.') : ''}
     <h3>Versions</h3>
     <ul class="version-list">${newestFirst.map((entry) => {
       const change = state.changes.find((candidate) => candidate.proposed === entry.id);
@@ -1318,7 +1331,7 @@ function reviewDialog(id) {
       const item = source(hit.sourceId);
       if (!item) return '';
       return `<fieldset data-hit="${esc(item.id)}"><legend>${esc(item.title)}</legend>
-      <label>Disposition<select name="status:${esc(item.id)}"><option value="">Select a disposition</option>${opts.map((option) => `<option value="${esc(option)}">${esc(cap(option))}</option>`).join('')}</select></label>
+      <label>Disposition<select name="status:${esc(item.id)}"><option value="">Select a disposition</option>${opts.filter((option) => option !== 'updated' || !item.generated).map((option) => `<option value="${esc(option)}">${esc(cap(option))}</option>`).join('')}</select></label>
       <label class="revision" hidden>Revised guidance<textarea name="text:${esc(item.id)}" maxlength="48000" rows="4">${esc(version(item, hit.base)?.text ?? '')}</textarea></label></fieldset>`;
     }).join('')}
     <label>Review rationale<textarea name="note" required maxlength="3000" rows="3" placeholder="Record what you verified and why."></textarea></label>
@@ -1540,6 +1553,11 @@ async function act(target, identity) {
       }
       return reviewDialog(id);
     case 'close': return dialog.close();
+    case 'sample': {
+      const form = root.querySelector('[data-form="ask"]');
+      form.elements.query.value = id;
+      return form.requestSubmit();
+    }
     case 'new-question':
       response = undefined;
       question = '';
@@ -1655,7 +1673,7 @@ document.addEventListener('click', async (event) => {
     const identity = session;
     courtAction.disabled = true;
     try {
-      await handleCourtClick(courtAction, { state, api, notify, identity });
+      await handleCourtClick(courtAction, { state, api, notify, identity, reload: () => load(identity) });
     } catch (error) {
       if (!identity.signal.aborted && error.name !== 'AbortError') notify(error.message, true);
     } finally {
@@ -1708,7 +1726,8 @@ document.addEventListener('submit', async (event) => {
   const courtForm = event.target.closest('form[data-court-form]');
   if (courtForm) {
     event.preventDefault();
-    await handleCourtSubmit(courtForm, { state, api, notify, navigate, identity: session });
+    const identity = session;
+      await handleCourtSubmit(courtForm, { state, api, notify, navigate, identity, reload: () => load(identity) });
     return;
   }
   const form = event.target.closest('form[data-form], form[data-prism]');

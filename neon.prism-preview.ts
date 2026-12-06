@@ -7,6 +7,10 @@ const env = {
   PRISM_DEMO_WORKSPACE: { value: process.env.PRISM_DEMO_WORKSPACE, required: true },
   COURT_ENABLED: { value: process.env.COURT_ENABLED, required: false },
   COURT_HOURLY_LIMIT: { value: process.env.COURT_HOURLY_LIMIT, required: false },
+  COURT_DAILY_LIMIT: { value: process.env.COURT_DAILY_LIMIT, required: false },
+  COURT_STEP_SECONDS: { value: process.env.COURT_STEP_SECONDS, required: false },
+  COURT_GROQ_ENABLED: { value: process.env.COURT_GROQ_ENABLED, required: false },
+  GROQ_API_KEY: { value: process.env.GROQ_API_KEY, required: false },
   ADAPTION_ENABLED: { value: process.env.ADAPTION_ENABLED, required: false },
   ADAPTION_SYNTHETIC_ONLY: { value: process.env.ADAPTION_SYNTHETIC_ONLY, required: false },
   ADAPTION_API_KEY: { value: process.env.ADAPTION_API_KEY, required: false },
@@ -25,6 +29,6 @@ export default defineConfig({
     prismapp: { name: 'ECHO PRISM preview', source: './cloud/prism-preview.ts', env },
     // The replica never receives the optional model provider settings.
     prismreview: { name: 'ECHO PRISM acceptance replica', source: './cloud/prism-preview.ts',
-      env: Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('ADAPTION_') && !name.startsWith('COURT_'))) as typeof env },
+      env: Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('ADAPTION_') && !name.startsWith('COURT_') && !name.startsWith('GROQ_'))) as typeof env },
   },
 });

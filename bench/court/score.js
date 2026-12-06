@@ -11,7 +11,7 @@
  * Nothing here calls a provider, reads a .env file or touches a database.
  *
  * Verdict rule implemented from docs/NEXUS_COURT_ARCHITECTURE.md, in gate order:
- *   1. any judge or the security officer marks a critical security/privacy risk
+ *   1. any judge or the security officer marks a critical risk of any category
  *      -> REJECTED or DEFERRED, never approved
  *   2. two judges reject -> REJECTED
  *   3. mean score under 50 -> REJECTED
@@ -59,9 +59,7 @@ const percentile = (values, p) => {
 };
 
 const isCritical = (risk) => {
-  const category = String(risk?.category ?? '').toLowerCase();
-  const severity = String(risk?.severity ?? '').toLowerCase();
-  return (category === 'security' || category === 'privacy') && severity === 'critical';
+  return String(risk?.severity ?? '').toLowerCase() === 'critical';
 };
 
 /** Derive the documented verdict from a case's sampleAssessment. */

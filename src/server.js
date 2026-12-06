@@ -250,12 +250,21 @@ export function createApp(env = process.env, store, options = {}) {
     return next();
   });
 
+  const workspaceLimit = (limit) => rateLimit({
+    windowMs: 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false,
+    keyGenerator: (req) => prism ? `${req.actor.workspace}/${req.actor.department}` : req.actor.workspace,
+  });
   const court = prism && env.COURT_ENABLED === 'true';
   if (court) {
     const courtStore = createCourtStore(env.PRISM_DATABASE_URL);
-    app.use('/api/court', courtRoutes({
+    const limit = (value, fallback) => Number.isSafeInteger(Number(value ?? '')) && String(value ?? '').trim() ? Number(value) : fallback;
+    // Like Adaption, a hosted Court model needs the synthetic demo login and an explicit switch.
+    const groq = demoLogin && env.COURT_GROQ_ENABLED === 'true' && env.ADAPTION_SYNTHETIC_ONLY === 'true' && env.GROQ_API_KEY?.trim()
+      ? { key: env.GROQ_API_KEY.trim() } : undefined;
+    app.use('/api/court', workspaceLimit(120), courtRoutes({
       store: courtStore,
-      router: createCourtRouter({ env, request, adaption: adaptionEnabled ? adaption : undefined,
+      limits: { dailyLimit: limit(env.COURT_DAILY_LIMIT, 600), stepMs: Math.min(limit(env.COURT_STEP_SECONDS, 100), 480) * 1000 },
+      router: createCourtRouter({ env, request, groq, adaption: adaptionEnabled ? adaption : undefined,
         allowOllama: !secure, reserveHosted: reserveAdaption }),
       verifySession: demoLogin && (async (req) => {
         if (!await store.session(req.actor.workspace, req.session)) throw new Problem(401, 'Your session ended. Choose an identity to continue.');
@@ -263,10 +272,6 @@ export function createApp(env = process.env, store, options = {}) {
     }));
   }
 
-  const workspaceLimit = (limit) => rateLimit({
-    windowMs: 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false,
-    keyGenerator: (req) => prism ? `${req.actor.workspace}/${req.actor.department}` : req.actor.workspace,
-  });
   if (env.CLOUD_DEMO === 'true') app.use('/api', workspaceLimit(150));
   // Demo workspaces are persisted on first access, so IDs are stable everywhere.
   const withState = (req, fn, write = false) => {
