@@ -1,6 +1,12 @@
 # Nexus Court: what was built, reviewed and tested
 
-December 6, 2026. Branch `nexus-court-integration`, from `main` `994eaa7`. Not merged, pushed or deployed. Court stays off unless `COURT_ENABLED=true`.
+December 6, 2026. Branch `nexus-court-integration`, from `main` `994eaa7`. Merged to `main` (`ec4ea9a`) and deployed on December 6. Court is off unless `COURT_ENABLED=true`; the hosted synthetic demo has it on.
+
+## Hosted models: Groq
+
+`COURT_GROQ_ENABLED=true` with `GROQ_API_KEY` makes Groq Court's only hosted provider (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`). The key allows about 8,000 tokens a minute per model, so judges get a condensed copy of the debate when needed, rate-refused calls do not count against a case, and "Run to verdict" waits and continues.
+
+Real runs, one case each, not an evaluation: a local supplier-notice case was rejected for a critical data-leak risk (139 s, about 58,000 tokens); a hosted office-rota case was approved with conditions (90 s). The changes made for Groq were not independently reviewed.
 
 ## How a case moves
 
@@ -43,9 +49,9 @@ Requested model `claude-opus-5-5` (native subagent, read-only, `opus`); the mode
 
 ## Tests
 
-112 server tests (0 skipped, restricted PostgreSQL 17), 47 Playwright tests, and the Ask, Radar and PRISM benches passed. The Court scorer self-test and label check passed on fixture `nexus-court-cases-2`.
+113 server tests (0 skipped, restricted PostgreSQL 17), 47 Playwright tests, and the Ask, Radar and PRISM benches passed. The Court scorer self-test and label check passed on fixture `nexus-court-cases-2`.
 
-**Every model reply in these tests and screenshots is mocked or simulated.** Screenshot text starts "Mock"; the model names shown are registry labels, not executions.
+**Every model reply in the automated tests and screenshots is mocked or simulated.** Screenshot text starts "Mock"; the model names shown are registry labels, not executions.
 
 ## Real-model evaluation
 
@@ -57,7 +63,7 @@ Requested model `claude-opus-5-5` (native subagent, read-only, `opus`); the mode
 - One model's critical flag vetoes, without corroboration.
 - Rewording a refused proposal creates an unlinked case. An exhausted case stays incomplete and blocks the same wording.
 - The demo has one reviewer persona, and synthetic identities do not prove different people.
-- No retention or deletion policy. Budgets count calls, not money. Hosted models share one provider.
+- No retention or deletion policy. Budgets count calls, not money. Hosted models share one provider. Free-tier limits allow only a handful of cases a day. Real models reject cautiously worded data proposals often.
 
 ## Screenshots
 
