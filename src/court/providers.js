@@ -98,7 +98,8 @@ async function invokeGroq(entry, { groq, request, instructions, input, signal })
   // 413 is a request larger than the per-minute token allowance.
   if (!response.ok) {
     if ([429, 413].includes(response.status)) rate.limit = await groqLimit(response);
-    return { outcome: response.status === 429 ? 'rate_limit' : [401, 403].includes(response.status) ? 'auth'
+    // A request larger than the allowance fails the same way on every retry: stop and use a smaller packet or model.
+    return { outcome: response.status === 429 ? 'rate_limit' : response.status === 413 ? 'context_limit' : [401, 403].includes(response.status) ? 'auth'
       : response.status === 404 ? 'unavailable' : response.status === 400 ? 'invalid_output' : 'provider_error', rate };
   }
   const data = await readResponse(response);

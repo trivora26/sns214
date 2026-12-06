@@ -345,8 +345,8 @@ export async function advance(store, router, actor, id, requestKey, { verify, da
   });
   if (start.response) return start.response;
 
-  const withLease = (fn) => store.run(actor, async (client) => {
-    await verify?.(client);
+  const withLease = (fn, { check = true } = {}) => store.run(actor, async (client) => {
+    if (check) await verify?.(client);
     const row = await getCase(client, id, true);
     if (row.leaseId !== lease) throw new Problem(409, 'This Court step was replaced. Reload the current case.');
     return fn(client, row);
@@ -395,6 +395,8 @@ export async function advance(store, router, actor, id, requestKey, { verify, da
     return outcome;
   }));
   const failure = settled.find(({ status }) => status === 'rejected');
+  // A session that ended mid-step writes nothing more, but must not leave the case locked for ten minutes.
+  const release = () => withLease(async (client, row) => { await setStatus(client, row, row.status); }, { check: false });
   return withLease(async (client, row) => {
     const entries = await records(client, row.id);
     if (failure) {
@@ -407,6 +409,9 @@ export async function advance(store, router, actor, id, requestKey, { verify, da
       ? await completeModelStep(client, row, entries, start.step, key)
       : await finishStep(client, row, entries, row.status, undefined, ran, paused);
     return { response };
+  }).catch(async (error) => {
+    if (error?.status === 401) await release().catch(() => {});
+    throw error;
   }).then(({ failure: error, response }) => {
     if (error) throw error;
     return response;

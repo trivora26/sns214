@@ -180,8 +180,11 @@ export function createCourtRouter({ env, adaption, groq, allowOllama, request = 
         // Nothing was sent or recorded; the caller tries another model or pauses and waits.
         if (!paced) return 'rate_limit';
       }
-      reserved = await runtime.reserve(metadata, simulated);
-      if (!reserved && paced) paced.tokens = 0;
+      try {
+        reserved = await runtime.reserve(metadata, simulated);
+      } finally {
+        if (!reserved && paced) paced.tokens = 0;
+      }
       if (reserved === false) return 'daily_limit';
       if (!reserved) return 'case_limit';
       const result = await withTimeout(async (signal) => simulated

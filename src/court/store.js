@@ -88,7 +88,10 @@ export async function listCases(client, query) {
       AND NOT EXISTS (SELECT FROM ${recordTable} r WHERE r.case_id = c.id AND r.kind = m.payload->>'task'
         AND r.actor = m.payload->>'actor' AND r.round = COALESCE((m.payload->>'round')::int, 0))) AS degraded,
     (SELECT count(*)::integer FROM ${recordTable} x WHERE x.case_id = c.id AND x.kind IN ('submission','assessment','audit','verdict')
-      AND jsonb_path_exists(x.payload, '$.risks[*] ? (@.severity == "critical")')) AS "criticalRisks",
+      AND (jsonb_path_exists(x.payload, '$.risks[*] ? (@.severity == "critical")')
+        OR (x.kind = 'audit' AND x.payload->>'action' = 'inherited_risk' AND x.payload->>'severity' = 'critical'
+          AND NOT EXISTS (SELECT FROM ${recordTable} rr WHERE rr.case_id = c.id AND rr.kind = 'audit'
+            AND rr.payload->>'action' = 'risk_resolution' AND rr.payload->>'riskId' = x.payload->>'riskId')))) AS "criticalRisks",
     (SELECT count(*)::integer FROM ${recordTable} cond WHERE cond.case_id = c.id AND cond.kind = 'condition'
       AND NOT EXISTS (SELECT FROM ${recordTable} e WHERE e.case_id = c.id AND e.kind = 'test_evidence'
         AND e.payload->>'conditionId' = cond.payload->>'id' AND e.payload->>'kindKey' = cond.payload->>'kindKey'

@@ -79,9 +79,9 @@ function changeEvidence(state, change) {
   const after = source?.versions.find((entry) => entry.id === change.proposed);
   if (!source || !before || !after) return undefined;
   const evidence = [];
-  const add = (title, quote, sourceId, versionId, start, end) => {
+  const add = (title, quote, sourceId, versionId, start, end, generated) => {
     if (evidence.length >= 6 || typeof quote !== 'string' || !quote.trim()) return;
-    evidence.push({ id: evidence.length + 1, title, quote: quote.slice(0, 560), sourceId, versionId,
+    evidence.push({ id: evidence.length + 1, title, quote: quote.slice(0, 560), sourceId, versionId, ...(generated && { generated }),
       ...(Number.isInteger(start) && Number.isInteger(end) && { start, end }) });
   };
   for (const passage of (change.delta?.removed ?? []).slice(0, 2)) {
@@ -98,7 +98,7 @@ function changeEvidence(state, change) {
     const changed = [...(change.delta?.removed ?? []), ...(change.delta?.added ?? [])].map((passage) => passage.quote).join(' ');
     const [closest] = findEvidence({ ...state, sources: [{ ...target, current: pinned.id, versions: [pinned] }] },
       changed, { baseline: true, history: true, limit: 1 });
-    if (closest) add(`${target.title} · affected record`, closest.quote, target.id, pinned.id, closest.start, closest.end);
+    if (closest) add(`${target.title} · affected record`, closest.quote, target.id, pinned.id, closest.start, closest.end, target.generated);
   }
   return { title: source.title, evidence };
 }

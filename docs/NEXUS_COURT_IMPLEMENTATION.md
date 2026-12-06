@@ -54,9 +54,24 @@ Requested model `claude-opus-5-5` (native subagent, read-only, `opus`); the mode
 
 **These fixes were not re-reviewed by the original reviewer.** Adaption's explanation now receives a "COURT RULING, model-generated opinion" label on Court passages (unit-tested, not yet checked against the live service).
 
+### Second review (`781c1a2..c98193e`)
+
+Requested model `claude-opus-5-5` (native subagent, read-only); the model reported that ID, which the harness does not confirm. No blockers. Findings and actions:
+
+| Finding | Action |
+| --- | --- |
+| Medium: a session ending mid-step left the case locked for ten minutes (introduced by the in-transaction session check) | Fixed: the lease is released without further writes. The test fails without the fix |
+| Medium: the Court label did not reach Adaption on the Memory PR impact path | Fixed in code; not covered by a test |
+| Low: a Groq 413 was retried on the same model | Now stops at once and uses a smaller packet or another model |
+| Low: inherited critical risks missing from the docket count | Counted until resolved |
+| Low: a failed reservation held pacing tokens for up to a minute | Released |
+| Low: `sourcesReviewed` is set by the client, and reworded injection still passes the guard | Unchanged; documented limitation |
+
+**These later fixes have not had a third review.** Pacing against the real Groq service is untested.
+
 ## Tests
 
-113 server tests (0 skipped, restricted PostgreSQL 17), 47 Playwright tests, and the Ask, Radar and PRISM benches passed. The Court scorer self-test and label check passed on fixture `nexus-court-cases-2`.
+120 server tests (0 skipped when the demo and migration databases are supplied; 117 passed and 3 skipped without them; restricted PostgreSQL 17), 47 Playwright tests, and the Ask, Radar and PRISM benches passed. The Court scorer self-test and label check passed on fixture `nexus-court-cases-2`.
 
 **Every model reply in the automated tests and screenshots is mocked or simulated.** Screenshot text starts "Mock"; the model names shown are registry labels, not executions.
 

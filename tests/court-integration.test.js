@@ -245,6 +245,8 @@ test('Court vetoes a critical risk and carries it through reopening', { skip: !d
   const reopener = both[0].status === 201 ? reviewer : independent;
   const other = reopener === reviewer ? independent : reviewer;
   const row = reopened.body.case;
+  // The inherited critical risk is counted on the docket before the reopened case has a verdict of its own.
+  assert.ok((await api.call(reopener, 'court/cases')).body.cases.find(({ id }) => id === row.id).criticalRisks >= 1);
   assert.equal(row.parentCaseId, parent.id);
   assert.notEqual(row.id, parent.id);
 
@@ -531,4 +533,26 @@ test('two parallel readers of the daily allowance take turns instead of both see
   const firstDone = order.findIndex((entry) => entry.startsWith('done'));
   const secondHolding = order.findLastIndex((entry) => entry.startsWith('holding'));
   assert.ok(firstDone < secondHolding, order.join(' > '));
+});
+
+test('a session that ends mid-step writes nothing more and does not leave the case locked', { skip: !database }, async (t) => {
+  const people = accounts();
+  const { author } = people;
+  const api = await serve(t, people);
+  const row = await startCase(api, author, await documented(api, author));
+  const { createCourtStore } = await import('../src/court/store.js');
+  const { createCourtRouter } = await import('../src/court/router.js');
+  const { advance } = await import('../src/court/workflow.js');
+  const { Problem } = await import('../src/domain.js');
+  // The first step only plans the analysis; the next one calls the models.
+  assert.equal((await api.call(author, `court/cases/${row.id}/advance`, {})).status, 200);
+  const before = (await api.call(author, `court/cases/${row.id}`)).body;
+  await assert.rejects(advance(createCourtStore(database), createCourtRouter({ env: { NODE_ENV: 'test', COURT_SIMULATED: 'true' } }), author, row.id, undefined,
+    { verify: async () => { throw new Problem(401, 'Your session ended.'); } }), { status: 401 });
+  const after = (await api.call(author, `court/cases/${row.id}`)).body;
+  assert.equal(after.submissions.length, before.submissions.length);
+  // Without a lingering lease the next step runs at once instead of waiting ten minutes.
+  const next = await api.call(author, `court/cases/${row.id}/advance`, {});
+  assert.equal(next.status, 200, next.body.error);
+  assert.ok(next.body.ran.length > 0, 'the case is still locked: the step did no work');
 });

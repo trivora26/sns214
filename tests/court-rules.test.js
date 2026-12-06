@@ -279,3 +279,13 @@ test('Groq calls are paced to the per-minute token budget and spill to another m
   assert.ok(sent.every((body) => body.max_completion_tokens === 1200));
   assert.notEqual(first.results[0].model, second.results[0].model);
 });
+
+test('a Groq 413 stops at once on that model instead of retrying a request that cannot fit', async () => {
+  let calls = 0;
+  const router = createCourtRouter({ env: {}, groq: { key: 'k' }, budget: budget(),
+    request: async () => { calls += 1; return new Response(JSON.stringify({ error: { message: 'Request too large on tokens per minute (TPM): Limit 8000, Requested 9000.' } }), { status: 413 }); } });
+  const run = runtime();
+  assert.equal(await router.run(task, { brief: { title: 't' } }, run), 'context_limit');
+  assert.ok(calls <= 3, `${calls} calls`);
+  assert.ok(run.results.every(({ outcome, retries }) => outcome === 'context_limit' && retries === 0));
+});
